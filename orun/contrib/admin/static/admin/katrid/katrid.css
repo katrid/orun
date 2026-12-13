@@ -201,6 +201,8 @@ label.radio > i:after {
 .katrid-app .content-container-heading {
   border-bottom: 1px solid #dddddd;
   min-height: 32px;
+  display: flex;
+  flex-flow: wrap;
 }
 .katrid-app .content-container-heading > .btn {
   margin: 3px 0 3px 12px;
@@ -1521,7 +1523,7 @@ table-field .table tbody tr {
 .input-autocomplete.form-control:focus-within {
   color: var(--bs-body-color);
   background-color: var(--bs-body-bg);
-  border-color: rgb(187.5, 186.5, 213.5);
+  border-color: rgb(73.5294117647%, 73.137254902%, 83.7254901961%);
   outline: 0;
   box-shadow: 0 0 0 0.15rem rgba(120, 118, 172, 0.25);
 }
@@ -1568,5 +1570,4 @@ table-field .table tbody tr {
 .readonly .input-tags .badge {
   color: #212529;
 }
-
 /*# sourceMappingURL=katrid.css.map */
