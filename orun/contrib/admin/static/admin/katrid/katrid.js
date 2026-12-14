@@ -3198,8 +3198,10 @@ var Katrid;
             }
             setUserInfo(value) {
                 if (value) {
-                    if (value.language)
+                    if (value.language) {
                         Katrid.i18n.languageCode = value.language;
+                        oui.i18n.i18n.setup(value.language);
+                    }
                     let userMenu = document.querySelector('.user-menu');
                     if (userMenu) {
                         userMenu.querySelector('a.nav-link span').innerText = value.name;
@@ -15119,7 +15121,7 @@ var katrid;
         <div class="flex-shrink-0"><img src="/static/admin/assets/img/avatar.png" class="avatar rounded"></div>
         <div class="flex-grow-1 ms-3">
           <strong>${comment.author_name}</strong> -
-          <span class="timestamp text-muted" title="${moment(comment.date_time).format('LLLL')}"> ${moment(comment.date_time).fromNow()}</span>
+          <span class="timestamp text-muted" title="${oui.i18n.format.fullDateTime(comment.date_time)}"> ${oui.i18n.humanizeDate(comment.date_time)}</span>
           <div class="form-group">
             ${comment.content}
           </div>
@@ -18991,7 +18993,7 @@ Katrid.filter('date', katrid.filters.date);
 Katrid.filter('shortDate', katrid.filters.shortDate);
 Katrid.filter('dateHumanize', function (value) {
     if (value) {
-        return moment(value).format('ddd, LL') + ' (' + moment(value).fromNow() + ')';
+        return oui.i18n.humanizeDate(value);
     }
 });
 Katrid.filter('dateTimeHumanize', katrid.filters.dateTimeHumanize);
