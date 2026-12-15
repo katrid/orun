@@ -3668,6 +3668,7 @@ var Katrid;
         Forms.BaseView = BaseView;
         function compileButtons(container) {
             let sendFileCounter = 0;
+            container.querySelector('.status-field')?.after(container.lastElementChild);
             return container.querySelectorAll('button').forEach((btn, index) => {
                 let $btn = $(btn);
                 let type = $btn.attr('type');
