@@ -9,7 +9,7 @@ from orun.utils.module_loading import import_string
 from orun.http import HttpRequest
 from orun.core.signals import Signal
 
-from orun.contrib.auth.models import Group
+from orun.contrib.auth.models import Group, AbstractUser
 from orun.contrib.contenttypes.models import ContentType, ref
 from .base import AdminModel
 
@@ -37,9 +37,7 @@ class Action(AdminModel):
 
     class Meta:
         name = 'ui.action'
-        field_groups = {
-            'list_fields': ['name', 'action_type', 'usage']
-        }
+        field_groups = {'list_fields': ['name', 'action_type', 'usage']}
         ux_track_counter = False
 
     def save(self, *args, **kwargs):
@@ -93,17 +91,18 @@ class Action(AdminModel):
     @api.classmethod
     def admin_set_groups(cls, request: HttpRequest, action_id, groups: dict):
         ActionGroups.objects.filter(action_id=action_id).delete()
-        ActionGroups.objects.bulk_create([
-            ActionGroups(action_id=action_id, group_id=g, allow=v)
-            for g, v in groups.items()
-        ])
+        ActionGroups.objects.bulk_create(
+            [ActionGroups(action_id=action_id, group_id=g, allow=v) for g, v in groups.items()]
+        )
         return {
             'message': _('Permissions updated'),
         }
 
 
 class ActionGroups(models.Model):
-    action = models.ForeignKey(Action, null=False, on_delete=models.DB_CASCADE)  # permissions must be removed by cascade
+    action = models.ForeignKey(
+        Action, null=False, on_delete=models.DB_CASCADE
+    )  # permissions must be removed by cascade
     group = models.ForeignKey('auth.group', null=False, on_delete=models.DB_CASCADE)
     allow = models.BooleanField(default=True, label=_('Allow'))
 
@@ -125,12 +124,16 @@ class WindowAction(Action):
     context = models.TextField(label=_('Context'))
     model = models.CharField(128, null=False, label=_('Model'))
     object_id = models.BigIntegerField(label=_('Object ID'))
-    #content_object = GenericForeignKey()
+    # content_object = GenericForeignKey()
     view_mode = models.CharField(128, default='list,form', label=_('View Mode'))
-    target = models.CharField(16, label=_('Target'), choices=(
-        ('current', 'Current Window'),
-        ('new', 'New Window'),
-    ))
+    target = models.CharField(
+        16,
+        label=_('Target'),
+        choices=(
+            ('current', 'Current Window'),
+            ('new', 'New Window'),
+        ),
+    )
     limit = models.IntegerField(default=100, label=_('Limit'))
     auto_search = models.BooleanField(default=True, label=_('Auto Search'))
     # views = models.TextField(getter='_get_views', editable=False, serializable=True)
@@ -171,6 +174,8 @@ class WindowAction(Action):
         return cls.objects.filter(model=model).first()
 
     def _get_info(self, request, context):
+        from .ui import Filter
+
         info = super()._get_info(request, context)
         # Send action information as katrid.js protocol
         modes = info['viewModes'] = info.pop('view_mode').split(',')
@@ -187,14 +192,19 @@ class WindowAction(Action):
             views_info[self.view.view_type] = model._admin_get_view_info(
                 request, view_type=self.view_type, view=view_id, toolbar=True, context=context
             )
-        views_info.update({
-            k: model._admin_get_view_info(request, view_type=k, view=None, toolbar=True, context=context) for k in modes if k not in views_info
-        })
+        views_info.update(
+            {
+                k: model._admin_get_view_info(request, view_type=k, view=None, toolbar=True, context=context)
+                for k in modes
+                if k not in views_info
+            }
+        )
         info['viewsInfo']['search'] = model._admin_get_view_info(request, view_type='search', context=context)
         if not request.user.has_perm(('create', 'update', 'delete'), model._meta.name):
             for vi in info['viewsInfo'].values():
                 vi['readonly'] = True
         info['views'] = None
+        info['filters'] = Filter.get_filters(request.user, self.id)
         return info
 
     def get_help_text(self, model) -> str:
@@ -227,6 +237,7 @@ class ViewAction(Action):
 
     def _get_info(self, request, context):
         from orun.contrib.admin.models.ui import View
+
         res = super()._get_info(request, context)
         # it's a system class
         if self.qualname:
@@ -255,7 +266,9 @@ class UrlAction(Action):
         (
             ('new', 'New Window'),
             ('self', 'Current Window'),
-        ), default='new', null=False,
+        ),
+        default='new',
+        null=False,
     )
 
     class Meta:
@@ -266,10 +279,12 @@ class ServerAction(Action):
     """
     Represents a server-side action that can execute Python code.
     """
+
     sequence = models.IntegerField(default=5)
     model = models.ForeignKey('content.type', null=False)
     server_method = models.ChoiceField(
-        {'python': 'Python block of code', 'action': 'Execute a list of actions'}, null=False,
+        {'python': 'Python block of code', 'action': 'Execute a list of actions'},
+        null=False,
     )
     # target_field = models.ForeignKey('content.field')
     code = models.TextField(label=_('Python Code'))
@@ -294,7 +309,8 @@ class ServerActionLine(models.Model):
         (
             ('value', _('Value')),
             ('expr', _('Python Expression')),
-        ), label=_('Evaluation Type')
+        ),
+        label=_('Evaluation Type'),
     )
 
     class Meta:
@@ -309,7 +325,8 @@ class ClientAction(Action):
             ('new', 'New Window'),
             ('fullscreen', 'Full Screen'),
             ('main', 'Main Action of Current Window'),
-        ), default='current',
+        ),
+        default='current',
     )
     model_name = models.CharField(label=_('Model'))
     context = models.TextField()

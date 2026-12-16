@@ -14,6 +14,8 @@ from orun.utils.translation import gettext, gettext_lazy as _
 from orun.utils.xml import etree
 from orun.core.serializers.json import OrunJSONEncoder
 from orun.contrib.auth.models import Permission
+from orun.http import HttpRequest
+from orun.core.exceptions import ValidationError
 
 logger = logging.getLogger('orun')
 
@@ -74,10 +76,7 @@ class View(models.Model):
     parent = models.ForeignKey('self')
     view_type = models.ChoiceField(VIEW_TYPE, default='form', null=False)
     mode = models.ChoiceField(
-        (
-            ('primary', _('Primary')),
-            ('extension', _('Extension'))
-        ), default='extension', null=False
+        (('primary', _('Primary')), ('extension', _('Extension'))), default='extension', null=False
     )
     model = models.CharField(128, db_index=True)
     priority = models.IntegerField(_('Priority'), default=99, null=False)
@@ -169,8 +168,11 @@ class View(models.Model):
         view_cls = self.__class__
         # in special cases, extensions without a parent should work as extension for all actions of a given model
         children = view_cls.objects.filter(
-            models.Q(parent_id=self.pk) | models.Q(parent_id=None), mode='extension', model=self.model,
-            view_type=self.view_type, active=True,
+            models.Q(parent_id=self.pk) | models.Q(parent_id=None),
+            mode='extension',
+            model=self.model,
+            view_type=self.view_type,
+            active=True,
         )
         context['ref'] = ref
         context['exec_scalar'] = exec_scalar
@@ -193,7 +195,7 @@ class View(models.Model):
 
     def _eval_permissions(self, user_id, xml):
         """Remove elements without properly permissions"""
-        children = xml.xpath("//*[@groups]")
+        children = xml.xpath('//*[@groups]')
         for child in children:
             pass
             # groups = child.attrib['groups']
@@ -206,7 +208,7 @@ class View(models.Model):
             # if not _groups[groups]:
             #     child.getparent().remove(child)
         # python has permissions
-        children = xml.xpath("//*[@has-perm]")
+        children = xml.xpath('//*[@has-perm]')
         perms = set()
         for child in children:
             perm = child.attrib.pop('has-perm', None)
@@ -235,6 +237,7 @@ class View(models.Model):
 
     def render(self, context):
         from orun.template.loader import get_template
+
         context['env'] = apps
         context['_'] = gettext
         context['exec_query'] = exec_query
@@ -243,9 +246,7 @@ class View(models.Model):
         context['models'] = apps
         context['ref'] = ref
         if self.view_type in ('dashboard', 'report'):
-            context['db'] = {
-                'connection': connection
-            }
+            context['db'] = {'connection': connection}
         if self.template_name:
             # context['ref'] = g.env.ref
             templ = self.template_name.split(':')[-1]
@@ -271,7 +272,8 @@ class View(models.Model):
                 'views/%s/%s.xml' % (opts.name, view_type),
                 'views/%s/%s.xml' % (opts.app_label, view_type),
                 'views/%s.xml' % view_type,
-            ], context=dict(opts=opts, _=gettext)
+            ],
+            context=dict(opts=opts, _=gettext),
         )
 
     @classmethod
@@ -303,18 +305,75 @@ class CustomView(models.Model):
 class Filter(models.Model):
     name = models.CharField(256, null=False, verbose_name=_('Name'))
     user = models.ForeignKey('auth.user', on_delete=models.CASCADE)
-    domain = models.TextField()
-    context = models.TextField()
-    sort = models.TextField()
-    params = models.TextField()
+    # domain = models.TextField()
+    # context = models.TextField()
+    # sort = models.TextField()
+    # params = models.TextField()
+    content = models.TextField()
     is_default = models.BooleanField(default=False)
     is_shared = models.BooleanField(default=True)
+    is_default_for_all = models.BooleanField(default=False)
     action = models.ForeignKey('ui.action', verbose_name=_('Action'))
     # query = models.ForeignKey('ir.query')
     active = models.BooleanField(default=True)
 
     class Meta:
         name = 'ui.filter'
+
+    @api.classmethod
+    def admin_save_filter(
+        cls,
+        request: HttpRequest,
+        action_id,
+        name: str,
+        search: dict,
+        is_default=False,
+        shared=False,
+        is_default_for_all=False,
+    ):
+        if not action_id:
+            raise ValidationError('Action id is required')
+        if not name:
+            raise ValidationError('Name is required')
+        if is_default_for_all:
+            if not request.user.is_superuser:
+                raise PermissionError('Permission denied!')
+        # delete filter by name if exists
+        obj = cls.objects.filter(name=name, user=request.user)
+        if obj:
+            obj.delete()
+        if is_default_for_all:
+            cls.objects.filter(action_id=action_id).update(is_default_for_all=False)
+        # create new one
+        custom = cls.objects.create(
+            name=name,
+            action_id=action_id,
+            is_shared=shared,
+            is_default_for_all=is_default_for_all,
+            is_default=is_default,
+            user=request.user,
+            content=json.dumps(search),
+        )
+        return {
+            'id': custom.pk,
+        }
+
+    @classmethod
+    def get_filters(cls, user, action_id):
+        return [
+            {
+                'name': f.name,
+                'is_default': f.is_default,
+                'filter': f.content,
+            }
+            for f in cls.objects.filter(
+                models.Q(models.Q(user=user) | models.Q(is_default_for_all=True)), action_id=action_id
+            )
+        ]
+
+    @api.classmethod
+    def admin_get_filters(cls, request: HttpRequest, action_id):
+        return cls.get_filters(request.user, action_id)
 
 
 def resolve_refs(xml: etree.HtmlElement):
@@ -332,6 +391,7 @@ def resolve_refs(xml: etree.HtmlElement):
         else:
             raise apps['ui.action'].ObjectDoesNotExists
     pass
+
 
 # class UserDefinedFunctions(models.Model):
 #     """User custom functions for client-side admin operations"""
