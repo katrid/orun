@@ -900,6 +900,7 @@ declare namespace Katrid.Core {
         formatActionHref(actionId: any): string;
         get currentMenu(): any;
         set currentMenu(value: any);
+        private updateHeaderUser;
         protected setUserInfo(value: any): void;
         loadPage(hash: string, reset?: boolean): Promise<void>;
         debug(info: any): Promise<void>;
@@ -2823,6 +2824,7 @@ declare namespace Katrid.UI {
         clearItems(): void;
         _pending: any;
         init(): void;
+        private _searchId;
         search(): Promise<unknown>;
         cancelSearch(): void;
         showWait(): void;

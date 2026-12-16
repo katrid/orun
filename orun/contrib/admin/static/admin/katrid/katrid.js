@@ -2935,91 +2935,86 @@ var Katrid;
             render() {
                 let appHeader = document.createElement('app-header');
                 appHeader.id = 'app-header';
-                appHeader.classList.add('app-header', 'navbar', 'navbar-expand-md', 'navbar-dark', 'flex-row');
-                appHeader.innerHTML = `
-      <div id="navbar-menu" class="mr-auto d-none d-md-block"></div>
-      `;
-                let homeBar = document.createElement('div');
-                homeBar.classList.add('home-header', 'navbar-dark', 'navbar-expand-lg');
+                appHeader.classList.add('app-header', 'navbar', 'navbar-expand');
+                appHeader.setAttribute('role', 'navigation');
+                appHeader.innerHTML = '<div id="navbar-menu"></div>';
+                const homeBar = document.createElement('header');
+                homeBar.className = 'home-header';
                 homeBar.innerHTML = `
-  <div class="dropdown dropdown-apps">
-        <a id="apps-button" class="header-link" data-bs-toggle="dropdown">
-          <i class="fa fa-grip-vertical"></i>
-        </a>
-        <div class="dropdown-menu apps-menu">
-        </div>
-      </div>
-
-<div class="home-bar">
-  <div class="app-header navbar">
-
-    <div class="navbar-nav company-selector dropdown">
-
-      <a class="dropdown-toggle" data-bs-toggle="dropdown" href="#">
-        <span>${this.userInfo.company?.name || 'Select company'}</span>
-      </a>
-
-      <div class="dropdown-menu">
-        <a class="dropdown-item">My Company</a>
-      </div>
-
-    </div>
-      <div id="navbar" class="collapse navbar-collapse navbar-tools">
-        <div class="navbar-search">
-          <i class="fa fw fa-search"></i>
-          <input id="navbar-search" type="search" class="form-control form-control-dark typeahead" spellcheck="false" autocomplete="off"
-                 placeholder="${Katrid.i18n.gettext('Find resources here...')}">
-        </div>
-      </div>
-
-        <ul class="navbar-nav">
-          <li class="nav-item">
-            <a class="dropdown-toggle nav-link button-notification-messages" href="javascript:void(0);" data-action="messages"
-               title="View notifications"
-               data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-              <div class="position-absolute badge text-bg-warning" style="display:none">
-                <span class="messages-counter">32<span>
-                <span class="visually-hidden">messages</span>
+        <div class="home-bar">
+          <div class="app-header navbar navbar-expand navbar-dark">
+            <div class="dropdown dropdown-apps">
+              <button type="button" id="apps-button" class="header-link" data-bs-toggle="dropdown"
+                      aria-expanded="false" aria-label="${Katrid.i18n.gettext('Apps')}">
+                <i class="fa fa-grip" aria-hidden="true"></i>
+              </button>
+              <div class="dropdown-menu apps-menu"></div>
+            </div>
+            <div class="navbar-nav company-selector dropdown">
+              <a class="dropdown-toggle" data-bs-toggle="dropdown" href="#" aria-expanded="false">
+                <span></span>
+              </a>
+              <div class="dropdown-menu"></div>
+            </div>
+            <div id="navbar" class="navbar-tools">
+              <div class="navbar-search">
+                <i class="fa fa-search" aria-hidden="true"></i>
+                <input id="navbar-search" type="search" class="form-control typeahead" spellcheck="false"
+                       autocomplete="off" aria-label="${Katrid.i18n.gettext('Search')}" aria-keyshortcuts="/"
+                       placeholder="${Katrid.i18n.gettext('Find resources here...')}">
+                <kbd aria-hidden="true">/</kbd>
               </div>
-              <i class="fa fa-bell"></i>
-            </a>
-            <div class="dropdown-menu dropdown-menu-end dropdown-menu-notifications">
-              <a class="dropdown-item"><i class="fa fa-fw"></i> Messages</a>
             </div>
-
-          </li>
-          <li class="nav-item d-none d-sm-block">
-            <a class="nav-link" href="#/query-viewer/" title="${Katrid.i18n.gettext('Query Viewer')}">
-              <i class="fa fa-fw fa-database"></i>
-            </a>
-          </li>
-          <li class="nav-item d-none d-sm-block">
-            <a class="nav-link" href="javascript:void(0);" data-action="helpCenter" title="Help Center"
-               onclick="Katrid.UI.helpCenter()">
-              <i class="fa fa-fw fa-question"></i> <span>${katrid.i18n.gettext('Help')}</span>
-            </a>
-          </li>
-          <li class="nav-item user-menu dropdown">
-            <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#">
-              <img class="user-avatar" src="/static/admin/assets/img/avatar.png"> <span class="user-name">${this.userInfo.name}</span>
-            </a>
-            <div class="dropdown-menu dropdown-menu-end">
-              <a class="dropdown-item" id="ai-agent-menu-item"><i class="fa fa-fw"></i> ${katrid.i18n.gettext('Ask to Agent')}</a>
-              <a class="dropdown-item" id="user-support-menu-item" href="https://support.katrid.com/buy" target="_blank"><i class="fa fa-fw"></i> ${katrid.i18n.gettext('Support')}</a>
-              <a class="dropdown-item" id="user-support-menu-item" href="/admin/help-center/" target="_blank"><i class="fa fa-fw"></i> Help Center</a>
-              <div class="dropdown-divider"></div>
-              <a class="dropdown-item" onclick="katrid.admin.UserPreferences.showModal()"><i class="fa fa-fw"></i> ${Katrid.i18n.gettext('Preferences')}</a>
-              <a class="dropdown-item" href="/web/logout/"><i class="fa fa-fw fa-sign-out-alt"></i> ${Katrid.i18n.gettext('Logout')}</a>
-            </div>
-          </li>
-        </ul>
-        </div>
+            <ul class="navbar-nav">
+              <li class="nav-item dropdown">
+                <a class="nav-link button-notification-messages" href="#" data-action="messages"
+                   title="${Katrid.i18n.gettext('View notifications')}" data-bs-toggle="dropdown" aria-expanded="false">
+                  <i class="fa-regular fa-bell" aria-hidden="true"></i>
+                  <span class="badge" style="display:none">
+                    <span class="messages-counter"></span>
+                    <span class="visually-hidden">${Katrid.i18n.gettext('messages')}</span>
+                  </span>
+                </a>
+                <div class="dropdown-menu dropdown-menu-end dropdown-menu-notifications"></div>
+              </li>
+              <li class="nav-item d-none d-sm-block">
+                <a class="nav-link" href="#/query-viewer/" title="${Katrid.i18n.gettext('Query Viewer')}">
+                  <i class="fa fa-database" aria-hidden="true"></i>
+                </a>
+              </li>
+              <li class="nav-item d-none d-sm-block">
+                <a class="nav-link" href="javascript:void(0);" data-action="helpCenter" title="Help Center"
+                   onclick="Katrid.UI.helpCenter()">
+                  <i class="fa-regular fa-circle-question" aria-hidden="true"></i>
+                  <span>${katrid.i18n.gettext('Help')}</span>
+                </a>
+              </li>
+              <li class="nav-item user-menu dropdown">
+                <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#" aria-expanded="false">
+                  <span class="user-initials" aria-hidden="true"></span>
+                  <img class="user-avatar" alt="" hidden>
+                  <span class="user-name"></span>
+                </a>
+                <div class="dropdown-menu dropdown-menu-end">
+                  <a class="dropdown-item" id="ai-agent-menu-item"><i class="fa fa-fw fa-wand-magic-sparkles"></i> ${katrid.i18n.gettext('Ask to Agent')}</a>
+                  <a class="dropdown-item" id="user-support-menu-item" href="https://support.katrid.com/buy" target="_blank"><i class="fa fa-fw fa-headset"></i> ${katrid.i18n.gettext('Support')}</a>
+                  <a class="dropdown-item" href="/admin/help-center/" target="_blank"><i class="fa fa-fw fa-circle-question"></i> Help Center</a>
+                  <div class="dropdown-divider"></div>
+                  <a class="dropdown-item" onclick="katrid.admin.UserPreferences.showModal()"><i class="fa fa-fw fa-gear"></i> ${Katrid.i18n.gettext('Preferences')}</a>
+                  <a class="dropdown-item" href="/web/logout/"><i class="fa fa-fw fa-sign-out-alt"></i> ${Katrid.i18n.gettext('Logout')}</a>
+                </div>
+              </li>
+            </ul>
+          </div>
         </div>
       `;
+                homeBar.querySelector('.company-selector span').textContent =
+                    this.userInfo?.company?.name || Katrid.i18n.gettext('Select company');
+                this.updateHeaderUser(homeBar, this.userInfo);
                 homeBar.querySelector('.home-bar').appendChild(appHeader);
                 this.rootElement.appendChild(homeBar);
                 const companySelector = homeBar.querySelector('.company-selector');
-                companySelector.addEventListener('click', async () => {
+                companySelector.addEventListener('show.bs.dropdown', async () => {
                     const menu = companySelector.querySelector('.dropdown-menu');
                     menu.innerHTML = `<span class="dropdown-item">${Katrid.i18n.gettext('Loading...')}</span>`;
                     const model = new Katrid.Services.ModelService('auth.user');
@@ -3039,7 +3034,11 @@ var Katrid;
                     };
                     if (res)
                         for (const c of res) {
-                            const cEl = menu.appendChild($(`<a class="dropdown-item" data-company-id="${c.id}">${c.name}</a>`)[0]);
+                            const cEl = menu.appendChild(document.createElement('button'));
+                            cEl.type = 'button';
+                            cEl.className = 'dropdown-item';
+                            cEl.dataset.companyId = c.id;
+                            cEl.textContent = c.name;
                             cEl['companyInfo'] = c;
                             cEl.addEventListener('click', companyClick);
                         }
@@ -3055,7 +3054,7 @@ var Katrid;
                 this.rootElement.append(mainContent);
                 this._actionManager = actionManager;
                 this.buttonNotificationMessages = this.rootElement.querySelector('.button-notification-messages');
-                this.buttonNotificationMessages.addEventListener('mousedown', async () => {
+                this.buttonNotificationMessages.addEventListener('show.bs.dropdown', async () => {
                     const model = new Katrid.Services.ModelService('mail.notification');
                     model.processResult = false;
                     const res = await model.rpc('get_unread_notifications');
@@ -3075,6 +3074,11 @@ var Katrid;
                         setTimeout(() => {
                             this.hideMessageCounter();
                         }, 5000);
+                    }
+                    else {
+                        const empty = menu.appendChild(document.createElement('div'));
+                        empty.className = 'dropdown-item-text text-muted py-2';
+                        empty.textContent = Katrid.i18n.gettext('No new notifications');
                     }
                 });
                 this.messageCounterElement = this.buttonNotificationMessages.querySelector('.messages-counter').parentElement;
@@ -3196,18 +3200,34 @@ var Katrid;
                     $(`app-header .navbar-menu-group[data-parent-id="${value.id}"]`).show();
                 }
             }
+            updateHeaderUser(header, user) {
+                const name = user?.name || user?.username || Katrid.i18n.gettext('Account');
+                const parts = name.trim().split(/\s+/);
+                const initials = header.querySelector('.user-initials');
+                const image = header.querySelector('.user-avatar');
+                header.querySelector('.user-name').textContent = name;
+                header.querySelector('.user-menu .nav-link').setAttribute('aria-label', name);
+                initials.textContent = (parts[0].charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : '')).toUpperCase();
+                initials.hidden = false;
+                image.hidden = true;
+                image.onload = () => {
+                    image.hidden = false;
+                    initials.hidden = true;
+                };
+                if (user?.avatar)
+                    image.src = user.avatar;
+                else
+                    image.removeAttribute('src');
+            }
             setUserInfo(value) {
                 if (value) {
                     if (value.language) {
                         Katrid.i18n.languageCode = value.language;
                         oui.i18n.i18n.setup(value.language);
                     }
-                    let userMenu = document.querySelector('.user-menu');
-                    if (userMenu) {
-                        userMenu.querySelector('a.nav-link span').innerText = value.name;
-                        if (value.avatar)
-                            userMenu.querySelector('.user-avatar').src = value.avatar;
-                    }
+                    const header = this.rootElement?.querySelector('.home-header');
+                    if (header)
+                        this.updateHeaderUser(header, value);
                 }
             }
             async loadPage(hash, reset = true) {
@@ -13731,6 +13751,7 @@ var Katrid;
                 this._loading = false;
                 this.delay = 500;
                 this._elements = [];
+                this._searchId = 0;
                 this.mouseDown = false;
                 this.el = document.createElement('div');
                 this.el.classList.add('dropdown-menu');
@@ -13802,6 +13823,8 @@ var Katrid;
             }
             clearItems() {
                 this.el.innerHTML = '';
+                if (this._wait)
+                    this.el.append(this._wait);
                 this.items = [];
                 for (let el of this._elements)
                     el.remove();
@@ -13815,15 +13838,22 @@ var Katrid;
             search() {
                 this.clearItems();
                 if (typeof this._source === 'function') {
+                    const searchId = ++this._searchId;
                     this.loading = true;
                     return new Promise((resolve, reject) => {
                         this._pendingTimeout = setTimeout(() => {
+                            this._pendingTimeout = null;
                             resolve(this._source({ term: this.input.term })
                                 .then((items) => {
+                                if (searchId !== this._searchId)
+                                    return;
                                 this.clearItems();
                                 this.loadItems(items);
                             })
-                                .finally(() => this.loading = false));
+                                .finally(() => {
+                                if (searchId === this._searchId)
+                                    this.loading = false;
+                            }));
                         }, this.delay);
                     });
                 }
@@ -13847,7 +13877,7 @@ var Katrid;
                 this.el.append(this._wait);
             }
             hideWait() {
-                this._wait.remove();
+                this._wait?.remove();
                 this._wait = null;
             }
             get loading() {
@@ -18858,11 +18888,12 @@ var Katrid;
                         this.hideMenu();
                     });
                 }
-                this.inputSearch = document.querySelector('#navbar-search');
-                this.autocomplete = new AppGlobalSearch(this.inputSearch, this.app.config.menu);
-                const toolTip = new Katrid.ui.Tooltip(this.querySelector('.navbar-search'), {
+                this.inputSearch = this.closest('.home-header')?.querySelector('#navbar-search')
+                    || document.querySelector('#navbar-search');
+                this.autocomplete = new AppGlobalSearch(this.inputSearch, this.app.config.menu || []);
+                const toolTip = new Katrid.ui.Tooltip(this.inputSearch.parentElement, {
                     helpText: `<h5>Pesquisa rápida</h5>Cliente: <strong>cli: &lt;nome do cliente&gt;</strong>
-<br>Forncedor: <strong>for: &lt;nome do cliente&gt;</strong>
+<br>Fornecedor: <strong>for: &lt;nome do fornecedor&gt;</strong>
 <br>Nota Fiscal: <strong>nf: &lt;num da nota&gt;</strong>
 `
                 });
@@ -18916,7 +18947,6 @@ var Katrid;
                 dropdown.style.display = 'none';
                 h3.innerText = menu.name;
                 module.append(h3);
-                module.setAttribute('data-bs-toggle', 'dropdown');
                 dropdown.append(module);
                 this.insertBefore(dropdown, this.navMenu);
                 dropdown.setAttribute('data-menu-id', menu.id.toString());
@@ -18924,6 +18954,8 @@ var Katrid;
                     module.classList.add('dropdown-toggle');
                     dropdown.classList.add('mr-auto');
                     if (menu.children?.length) {
+                        module.setAttribute('data-bs-toggle', 'dropdown');
+                        module.href = '#';
                         let dropdownMenu = this.createDropdownMenu(menu.children);
                         dropdown.append(dropdownMenu);
                     }
@@ -18937,9 +18969,9 @@ var Katrid;
                     let menuClick = evt => {
                         evt.stopPropagation();
                         evt.preventDefault();
-                        this._menuClicked = !this._menuClicked;
+                        this._menuClicked = !this._menuClicked || this._currentMenu !== evt.currentTarget;
                         if (this._menuClicked)
-                            this.showMenu(evt.target.parentElement);
+                            this.showMenu(evt.currentTarget);
                         else
                             this.hideMenu();
                     };
@@ -18960,9 +18992,6 @@ var Katrid;
                         for (let item of menu.children) {
                             let li = document.createElement('li');
                             li.classList.add('nav-item', 'dropdown');
-                            li.addEventListener('click', menuClick);
-                            li.addEventListener('pointerenter', pointerover);
-                            li.addEventListener('pointerleave', pointerout);
                             let a = document.createElement('a');
                             a.classList.add('nav-link', 'dropdown-link', 'menu-item-action');
                             a.setAttribute('id', 'ui-menu-' + item.id.toString());
@@ -18970,8 +18999,26 @@ var Katrid;
                             a.innerText = item.name;
                             li.append(a);
                             ul.append(li);
-                            if (item.children?.length)
+                            if (item.children?.length) {
+                                a.classList.add('dropdown-toggle');
+                                a.tabIndex = 0;
+                                a.setAttribute('aria-expanded', 'false');
+                                li.addEventListener('click', menuClick);
+                                li.addEventListener('pointerenter', pointerover);
+                                li.addEventListener('pointerleave', pointerout);
+                                li.addEventListener('keydown', evt => {
+                                    if (evt.target === a && (evt.key === 'Enter' || evt.key === ' ')) {
+                                        evt.preventDefault();
+                                        a.click();
+                                    }
+                                    else if (evt.key === 'Escape') {
+                                        this._menuClicked = false;
+                                        this.hideMenu();
+                                        a.focus();
+                                    }
+                                });
                                 li.append(this.createDropdownMenu(item.children));
+                            }
                             else {
                                 item.url = '#/app/?menu_id=' + this._rootItem.id.toString() + '&action=' + item.action;
                                 a.setAttribute('href', item.url);
@@ -18985,15 +19032,24 @@ var Katrid;
                 return module;
             }
             showMenu(li) {
-                $('.apps-menu.show').removeClass('show');
-                clearTimeout(this._timeout);
+                this.hideMenu();
+                const openDropdown = this.closest('.home-header')?.querySelector('[data-bs-toggle="dropdown"].show');
+                if (openDropdown)
+                    bootstrap.Dropdown.getInstance(openDropdown)?.hide();
                 li.classList.add('show');
+                li.querySelector('.nav-link')?.setAttribute('aria-expanded', 'true');
+                const dropdown = li.querySelector('.dropdown-menu');
+                dropdown.style.left = '0';
+                const overflow = dropdown.getBoundingClientRect().right - document.documentElement.clientWidth + 8;
+                if (overflow > 0)
+                    dropdown.style.left = `-${overflow}px`;
                 this._currentMenu = li;
             }
             hideMenu() {
                 clearTimeout(this._timeout);
                 if (this._currentMenu) {
                     this._currentMenu.classList.remove('show');
+                    this._currentMenu.querySelector('.nav-link')?.setAttribute('aria-expanded', 'false');
                     this._currentMenu = null;
                 }
             }
@@ -19047,7 +19103,11 @@ var Katrid;
                     if (item.action || item.url)
                         menuItem.addEventListener('click', evt => {
                             evt.stopPropagation();
+                            this._menuClicked = false;
                             this.hideMenu();
+                            const module = this.querySelector('.navbar-menu-header.show');
+                            if (module)
+                                bootstrap.Dropdown.getInstance(module)?.hide();
                         });
                     dropdownMenu.append(menuItem);
                     return menuItem;
@@ -19123,7 +19183,7 @@ var Katrid;
                 this._localMenuCache.push({
                     id: menuItem.id, text, fullPath, normalized: normText, normalizedFullPath: normFullPath, href: menuItem.url
                 });
-                for (let child of menuItem.children)
+                for (let child of menuItem.children || [])
                     this._registerMenuItem(child, fullPath);
             }
             onInput() {
@@ -19137,7 +19197,7 @@ var Katrid;
                 this.showMenu();
             }
             onFocusout() {
-                if (!this.menu.mouseDown) {
+                if (!this.menu?.mouseDown) {
                     this.hideMenu();
                     this.invalidateValue();
                 }
@@ -19148,6 +19208,8 @@ var Katrid;
                     source: this._source, target: this.input.parentElement,
                     groupBy: 'category',
                 });
+                this.menu.el.classList.add('navbar-search-results');
+                this.menu.el.style.width = `${this.menu.target.offsetWidth}px`;
             }
             invalidateValue() {
                 this.selectedItem = this.$selectedItem;
@@ -19259,6 +19321,17 @@ var Katrid;
 (function (Katrid) {
     var ui;
     (function (ui) {
+        function formatDate(date, options) {
+            try {
+                return new Intl.DateTimeFormat(Katrid.i18n.languageCode, options).format(date);
+            }
+            catch {
+                return new Intl.DateTimeFormat(undefined, options).format(date);
+            }
+        }
+        function capitalize(s) {
+            return s.charAt(0).toLocaleUpperCase() + s.slice(1);
+        }
         class Calendar {
             constructor(el, config) {
                 this.config = config;
@@ -19295,7 +19368,7 @@ var Katrid;
                 header.append(nav);
                 let label = document.createElement('label');
                 label.classList.add('month-name');
-                label.innerText = moment(date).format('MMMM');
+                label.innerText = capitalize(formatDate(date, { month: 'long' }));
                 header.append(label);
                 nav = document.createElement('button');
                 nav.type = 'button';
@@ -19311,11 +19384,10 @@ var Katrid;
                 });
                 header.append(nav);
                 this.element.append(header);
-                const daysow = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
                 for (let i = 0; i < 7; i++) {
                     let el = document.createElement('div');
                     el.classList.add('dow');
-                    el.innerText = daysow[i];
+                    el.innerText = capitalize(formatDate(new Date(2017, 0, 1 + i), { weekday: 'short' }).replace(/\.$/, ''));
                     calendar.append(el);
                 }
                 let dayClick = event => this.dayClick(event);

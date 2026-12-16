@@ -199,7 +199,9 @@ label.radio > i:after {
 }
 
 .katrid-app .content-container-heading {
-  border-bottom: 1px solid #dddddd;
+  padding-block: 4px;
+  background: #fff;
+  border-bottom: 1px solid #dfdfe9;
   min-height: 32px;
   display: flex;
   flex-flow: wrap;
@@ -223,9 +225,9 @@ label.radio > i:after {
 }
 .katrid-app .search-area .search-view {
   background: #ffffff;
-  padding: 2px 25px 3px 4px;
-  border: 1px solid #cccccc;
-  border-radius: 0.375rem;
+  padding: 4px 9px;
+  border: 1px solid #c8c9da;
+  border-radius: 6px;
   display: -ms-flexbox;
   display: -moz-box;
   display: -webkit-box;
@@ -236,7 +238,14 @@ label.radio > i:after {
   -webkit-align-items: flex-end;
   align-items: flex-end;
   position: relative;
-  margin-bottom: 10px;
+  margin-bottom: 0;
+}
+.katrid-app .search-area .search-view:focus-within {
+  border-color: #625f96;
+  box-shadow: 0 0 0 3px rgba(98, 95, 150, 0.2);
+}
+.katrid-app .search-area .search-view:has(.search-view-more) {
+  padding-right: 25px;
 }
 .katrid-app .search-area .search-view .search-view-more {
   font-size: 16px;
@@ -248,6 +257,8 @@ label.radio > i:after {
   bottom: auto;
 }
 .katrid-app .search-area .search-view .search-view-input {
+  min-width: 0;
+  background: transparent;
   border: none;
   padding: 0 0 0 4px;
   width: 100px;
@@ -549,6 +560,46 @@ label.radio > i:after {
   background-color: #bdd7fd;
 }
 
+.katrid-app .data-table {
+  --bs-table-striped-bg: #fafafe;
+  --bs-table-color: #313348;
+  font-variant-numeric: tabular-nums;
+}
+.katrid-app .data-table > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+  vertical-align: middle;
+  padding: 6px 8px;
+  border-bottom: 1px solid #ececf3;
+}
+@media (max-width: 480px) {
+  .katrid-app .data-table > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+    padding-inline: 4px;
+    font-size: 0.75rem;
+    white-space: normal;
+  }
+  .katrid-app .data-table > :is(thead, tbody, tfoot) > tr > :is(th, td):is(td.text-end, td.DecimalField, td.FloatField, td.IntegerField) {
+    white-space: nowrap;
+  }
+}
+.katrid-app .data-table > thead > tr > th {
+  color: #54566d;
+  background: #f4f4fa;
+  font-weight: 600;
+}
+.katrid-app .data-table :is(th, td) input[type=checkbox] {
+  accent-color: #625f96;
+  margin: 0;
+  vertical-align: middle;
+}
+.katrid-app .data-table > tbody > tr:hover > * {
+  --bs-table-bg-state: #f1f0fa;
+}
+.katrid-app .data-table > tbody > tr[selected=true] > * {
+  --bs-table-bg-state: #e9e7fa;
+}
+.katrid-app .data-table > tbody > tr[selected=true] > *:first-child {
+  border-left: 3px solid #625f96;
+}
+
 td.table-loading {
   padding: 10px;
   background-color: #FFFFFF;
@@ -560,6 +611,14 @@ list-view .table {
 
 table-field .table tbody tr {
   cursor: pointer;
+}
+
+.oui-app .nav-tabs {
+  border-bottom: 1px solid #ddd;
+}
+
+.katrid-app .nav-tabs {
+  border-bottom: 1px solid #dfdfe9;
 }
 
 .katrid-app, .oui-app {
@@ -682,9 +741,6 @@ table-field .table tbody tr {
 }
 .katrid-app .tab-pane.row.active, .oui-app .tab-pane.row.active {
   display: flex;
-}
-.katrid-app .nav-tabs, .oui-app .nav-tabs {
-  border-bottom: 1px solid #ddd;
 }
 .katrid-app section div.checkbox, .oui-app section div.checkbox {
   margin-top: 6px;

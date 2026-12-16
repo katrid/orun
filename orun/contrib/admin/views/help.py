@@ -28,35 +28,46 @@ def _toc_items(app_name: str, tocs: dict):
     return res
 
 
-def toc(request: HttpRequest):
+def _toc_app(app):
+    fname = os.path.join(app.path, 'docs', 'index.json')
+    name = app.name
+    if os.path.isfile(fname):
+        with open(fname, 'r') as f:
+            data = json.load(f)
+            app_toc = data.get('toc')
+            if app_toc:
+                app_toc = data['toc'] = _toc_items(name, app_toc)
+            if data.get('include_models'):
+                if not app_toc:
+                    data['toc'] = app_toc = []
+                # iter over models and extract their docs
+                models = app.get_models(False)
+                if models:
+                    cur_toc = []
+                    app_toc.append({'title': _('Models'), 'index': f'{name}/models/index.md', 'toc': cur_toc})
+                    for m in models:
+                        cur_toc.append({'title': m._meta.verbose_name, 'index': f'{name}/$models/{m._meta.name}'})
+            data['name'] = name
+            if 'title' not in data:
+                data['title'] = app.verbose_name
+            if 'index' not in data and os.path.isfile(os.path.join(app.path, 'docs', 'index.md')):
+                data['index'] = os.path.join(name, 'index.md')
+            return data
+    return None
+
+
+def _toc():
     # collect toc from all apps
     docs = []
     for name, app in apps.addons.items():
-        fname = os.path.join(app.path, 'docs', 'index.json')
-        if os.path.isfile(fname):
-            with open(fname, 'r') as f:
-                data = json.load(f)
-                app_toc = data.get('toc')
-                if app_toc:
-                    app_toc = data['toc'] = _toc_items(name, app_toc)
-                if data.get('include_models'):
-                    if not app_toc:
-                        data['toc'] = app_toc = []
-                    # iter over models and extract their docs
-                    models = app.get_models(False)
-                    if models:
-                        cur_toc = []
-                        app_toc.append({'title': _('Models'), 'index': f'{name}/models/index.md', 'toc': cur_toc})
-                        for m in models:
-                            cur_toc.append({'title': m._meta.verbose_name, 'index': f'{name}/$models/{m._meta.name}'})
-                data['name'] = name
-                if 'title' not in data:
-                    data['title'] = app.verbose_name
-                if 'index' not in data and os.path.isfile(os.path.join(app.path, 'docs', 'index.md')):
-                    data['index'] = os.path.join(name, 'index.md')
-                docs.append(data)
+        data = _toc_app(app)
+        docs.append(data)
 
-    return JsonResponse({"toc": docs})
+    return docs
+
+
+def toc(request: HttpRequest):
+    return JsonResponse({'toc': _toc()})
 
 
 def prepare_content(content: str):
