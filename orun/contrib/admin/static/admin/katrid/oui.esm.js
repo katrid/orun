@@ -22,8 +22,15 @@ var MenuItem = class {
     this.element.classList.add("dropdown-item");
     if (this.config.template) {
       this.element.innerHTML = this.config.template;
-    } else if (this.config.text)
-      this.element.innerText = this.config.text;
+    } else {
+      if (this.config.icon) {
+        const icon = document.createElement("i");
+        icon.className = this.config.icon;
+        this.element.append(icon, " ");
+      }
+      if (this.config.text)
+        this.element.append(this.config.text);
+    }
     this.element.addEventListener("click", (evt) => {
       this.config?.onClick?.(this, evt);
       this.closeCallback?.();
@@ -96,9 +103,9 @@ var PopoverMenu = class {
       menuItem.closeCallback = () => this.close();
     }
   }
-  show(position = "auto") {
+  show(position = "auto", target) {
     this.render();
-    showPopover(this.element, { target: this.config.target, position });
+    showPopover(this.element, { target: target || this.config.target, position });
     if (this.config.onShow)
       this.config.onShow();
   }
@@ -116,6 +123,27 @@ __export(table_utils_exports, {
 });
 
 // src/i18n/index.ts
+var i18n_exports = {};
+__export(i18n_exports, {
+  format: () => format,
+  gettext: () => gettext,
+  humanizeDate: () => humanizeDate,
+  i18n: () => i18n,
+  intl: () => intl,
+  register: () => register,
+  setup: () => setup
+});
+
+// src/i18n/i18n.ts
+var fullDateOptions = {
+  weekday: "long",
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit"
+};
 var shortDateOptions = {
   year: "numeric",
   month: "2-digit",
@@ -140,9 +168,27 @@ var currencyOptions = {
   maximumFractionDigits: 2
 };
 var cachedDecimalFormatters = /* @__PURE__ */ new Map();
+var locales = /* @__PURE__ */ new Map();
+function register(lang, { catalog }) {
+  const [locale] = Intl.getCanonicalLocales(lang);
+  if (catalog === null || typeof catalog !== "object" || Array.isArray(catalog) || Object.values(catalog).some((value) => typeof value !== "string")) {
+    throw new TypeError(`The ${locale} catalog must be a JSON object with string values.`);
+  }
+  locales.set(locale, { catalog });
+}
+function loadCatalog(lang) {
+  const [locale] = Intl.getCanonicalLocales(lang);
+  return { ...locales.get(locale)?.catalog, ...globalThis.KATRID_I18N?.catalog };
+}
+function gettext(message) {
+  return Object.hasOwn(i18n.catalog, message) ? i18n.catalog[message] : message;
+}
 var i18n = {
   lang: "en-US",
+  catalog: loadCatalog("en-US"),
+  gettext,
   formats: {
+    fullDateOptions,
     shortDateOptions,
     shortDateTimeOptions,
     shortTimeOptions,
@@ -150,6 +196,21 @@ var i18n = {
     emptyDisplayValue: ""
   },
   format: {
+    // @ts-ignore
+    fullDate(value) {
+      if (value instanceof Date) {
+        value = value.toTemporalInstant().toZonedDateTimeISO("UTC").toPlainDate();
+      } else if (typeof value === "string")
+        value = Temporal.PlainDate.from(value);
+      if (value instanceof Temporal.PlainDate)
+        return i18n.intl.fullDate.format(value);
+    },
+    fullDateTime(value) {
+      if (typeof value === "string") {
+        value = Temporal.PlainDate.from(value);
+      }
+      return i18n.intl.fullDate.format(value);
+    },
     // @ts-ignore
     shortDate(value) {
       if (value instanceof Date) {
@@ -208,18 +269,23 @@ var i18n = {
       if (!cachedDecimalFormatters.has(key)) {
         if (minDigits > maxDigits)
           maxDigits = minDigits;
-        cachedDecimalFormatters.set(key, new Intl.NumberFormat(i18n.lang, { style: "decimal", minimumFractionDigits: minDigits, maximumFractionDigits: maxDigits }));
+        cachedDecimalFormatters.set(key, new Intl.NumberFormat(i18n.lang, {
+          style: "decimal",
+          minimumFractionDigits: minDigits,
+          maximumFractionDigits: maxDigits
+        }));
       }
       return cachedDecimalFormatters.get(key).format(value);
     },
     boolean(value) {
       if (value == null)
         return null;
-      return value ? "Yes" : "No";
+      return gettext(value ? "Yes" : "No");
     }
   },
   intl: {
     // default formatters for date representation
+    fullDate: new Intl.DateTimeFormat("en-US", fullDateOptions),
     date: new Intl.DateTimeFormat("en-US", shortDateOptions),
     dateTime: new Intl.DateTimeFormat("en-US", shortDateTimeOptions),
     time: new Intl.DateTimeFormat("en-US", shortTimeOptions),
@@ -231,8 +297,10 @@ var i18n = {
     currency: new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
   },
   setup(lang) {
+    i18n.catalog = loadCatalog(lang);
     i18n.lang = lang;
     cachedDecimalFormatters.clear();
+    this.intl.fullDate = new Intl.DateTimeFormat(lang, i18n.formats.fullDateOptions);
     this.intl.date = new Intl.DateTimeFormat(lang, i18n.formats.shortDateOptions);
     this.intl.dateTime = new Intl.DateTimeFormat(lang, i18n.formats.shortDateTimeOptions);
     this.intl.time = new Intl.DateTimeFormat(lang, i18n.formats.shortTimeOptions);
@@ -242,6 +310,40 @@ var i18n = {
     this.intl.currency = new Intl.NumberFormat(lang, i18n.formats.currencyOptions);
   }
 };
+var intl = i18n.intl;
+var format = i18n.format;
+var setup = i18n.setup.bind(i18n);
+
+// src/i18n/date-utils.ts
+var relativeTimeUnits = [
+  ["second", 60],
+  ["minute", 60],
+  ["hour", 24],
+  ["day", 7],
+  ["week", 365.25 / 12 / 7],
+  ["month", 12],
+  ["year", Infinity]
+];
+function humanizeDate(date) {
+  if (date == null) {
+    return "";
+  }
+  const timestamp = date instanceof Date ? date.getTime() : Date.parse(date);
+  if (Number.isNaN(timestamp)) {
+    return "";
+  }
+  const formatter = new Intl.RelativeTimeFormat(i18n.lang, {
+    numeric: "auto"
+  });
+  let delta = (timestamp - Date.now()) / 1e3;
+  for (const [unit, limit] of relativeTimeUnits) {
+    if (Math.abs(delta) < limit) {
+      return formatter.format(Math.round(delta), unit);
+    }
+    delta /= limit;
+  }
+  return "";
+}
 
 // src/controls/base.ts
 var BaseWidget = class {
@@ -408,7 +510,7 @@ var TableHelper = class extends BaseWidget {
       if (col.total) {
         th.className = col.type;
         let val = this.evalTotal(col, data);
-        th.innerText = Katrid.intl.number({ minimumFractionDigits: 2 }).format(val);
+        th.innerText = i18n.format.decimal(val, 2, 3);
       }
       tr.append(th);
     }
@@ -450,9 +552,7 @@ var TableHelper = class extends BaseWidget {
           if (col == null)
             col = "--";
           else {
-            if (field.type === "DecimalField" || field.type === "decimal")
-              col = i18n.intl.number.format(col);
-            else if (Katrid.isNumber(col))
+            if (field.type === "DecimalField" || field.type === "decimal" || typeof col === "number")
               col = i18n.intl.number.format(col);
             else if (field.type === "DateField" || field.type === "date")
               col = i18n.intl.date.format(col);
@@ -551,11 +651,19 @@ var TableHelper = class extends BaseWidget {
   contextMenu(evt) {
     evt.stopPropagation();
     evt.preventDefault();
-    let menu = new Katrid.Forms.ContextMenu();
-    menu.add('<i class="fa fa-fw fa-copy"></i> ' + Katrid.i18n.gettext("Copy"), () => this.copyToClipboard());
-    menu.add('<i class="fa fa-fw fa-copy"></i> ' + Katrid.i18n.gettext("Copy with formatting"), () => this.copyToClipboard(true));
-    menu.add('<i class="fa fa-fw fa-download"></i> ' + Katrid.i18n.gettext("Export"), () => this.export());
-    menu.show(evt.pageX, evt.pageY);
+    const menu = new PopoverMenu({
+      items: [
+        { icon: "fa fa-fw fa-copy", text: gettext("Copy"), onClick: () => this.copyToClipboard() },
+        { icon: "fa fa-fw fa-copy", text: gettext("Copy with formatting"), onClick: () => this.copyToClipboard(true) },
+        { icon: "fa fa-fw fa-download", text: gettext("Export"), onClick: () => this.export() }
+      ]
+    });
+    menu.show();
+    const { width, height } = menu.element.getBoundingClientRect();
+    const left = Math.max(0, Math.min(evt.clientX, window.innerWidth - width));
+    const top = Math.max(0, Math.min(evt.clientY, window.innerHeight - height));
+    menu.element.style.margin = "0";
+    menu.element.style.inset = `${top}px auto auto ${left}px`;
   }
   async copyToClipboard(formatting = false) {
     if (formatting)
@@ -667,6 +775,10 @@ var DataWidget = class extends BaseWidget {
   }
 };
 
+// src/controls/menu/context-menu.ts
+var ContextMenu = class extends PopoverMenu {
+};
+
 // src/portlets/index.ts
 var portletRegistry = {};
 function registerPortlet(portletClass, moduleName) {
@@ -688,19 +800,20 @@ var BasePortlet = class _BasePortlet extends DataWidget {
     this.config = config;
     this._loadProps();
   }
-  static fromInfo(w) {
+  static fromInfo(w, homepage) {
     const cls = portletRegistry[w.type];
     if (!cls) {
       console.error(`Unknown portlet type: ${w.type}`);
       return;
     }
     let p;
-    if (cls.prototype instanceof _BasePortlet)
+    if (cls.prototype instanceof _BasePortlet) {
       p = new cls();
-    else {
-      p = portletRegistry["CustomPortlet"].from(cls);
+      p.load(w);
+    } else {
+      p = portletRegistry["CustomPortlet"].from(cls, w);
     }
-    p.load(w);
+    p.homepage = homepage;
     return p;
   }
   dump() {
@@ -863,15 +976,41 @@ var BasePortlet = class _BasePortlet extends DataWidget {
   }
   createHeader() {
     const div = document.createElement("div");
-    div.className = "portlet-header";
+    div.className = "portlet-header d-flex justify-content-between align-items-center";
     this.element.appendChild(div);
     const h3 = document.createElement("h3");
     h3.textContent = this.title || this.constructor["info"]?.name;
     div.appendChild(h3);
     this.titleElement = h3;
-    this.element.appendChild(div);
     this.createDragEvents(div);
+    div.addEventListener("contextmenu", (evt) => {
+      evt.preventDefault();
+      menu.show("auto", div);
+    });
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-link btn-sm text-secondary p-0";
+    btn.innerHTML = '<i class="fa-solid fa-bars"></i>';
+    btn.addEventListener("pointerdown", (evt) => evt.stopPropagation());
+    div.appendChild(btn);
+    const menu = this.createMenu(div);
+    btn.addEventListener("click", (evt) => {
+      evt.stopPropagation();
+      menu.show("auto", btn);
+    });
     return div;
+  }
+  createMenu(target) {
+    return new ContextMenu({
+      target,
+      items: [
+        { text: "Remove", onClick: () => this.remove() }
+      ]
+    });
+  }
+  remove() {
+    this.homepage?.removePortlet(this);
+    this.element.remove();
   }
   createBody() {
     const body = document.createElement("div");
@@ -967,25 +1106,27 @@ var CustomPortlet = class _CustomPortlet extends BasePortlet {
   static {
     this.type = "CustomPortlet";
   }
-  static from(fn) {
+  static from(fn, info) {
     const portlet = new _CustomPortlet();
     if (fn.info.name)
       portlet.title = fn.info.name;
     portlet._functionalType = fn.type;
+    portlet.data = info?.data;
     portlet.content = fn(portlet);
     portlet._fn = fn;
     return portlet;
   }
   load(info) {
     super.load(info);
-    if (info.data)
+    if (info.data) {
       this.data = info.data;
+    }
   }
   dump() {
     const info = super.dump();
     info["type"] = this._functionalType;
-    if (this._fn.dump)
-      info["data"] = this._fn.dump();
+    if (this.data)
+      info["data"] = this.data;
     return info;
   }
   createBody() {
@@ -1072,6 +1213,9 @@ var HomepageView = class extends BaseWidget {
   }
   _create() {
     this.element = document.createElement("div");
+    this.element.addEventListener("oui:userChange", () => {
+      this.onUserChange?.();
+    });
     this.element.classList.add("homepage-view");
     this.element.addEventListener("ouiDragSuccess", (evt) => {
       if (evt.detail?.portlet && evt.detail.target) {
@@ -1106,7 +1250,7 @@ var HomepageView = class extends BaseWidget {
         this.columns = info.columns.map((c) => ({
           element: null,
           // if error loading, ignore the widget and continue loading the others
-          widgets: c.widgets?.length && c.widgets.map((w) => BasePortlet.fromInfo(w)).filter((w) => w) || []
+          widgets: c.widgets?.length && c.widgets.map((w) => BasePortlet.fromInfo(w, this)).filter((w) => w) || []
         }));
       this.setLayout(info.layout);
     } finally {
@@ -1211,6 +1355,16 @@ var HomepageView = class extends BaseWidget {
     const col = this.columns[colIndex];
     col.widgets.push(portlet);
     this.createPortlet(portlet, col.element);
+    this.onUserChange?.();
+  }
+  removePortlet(portlet) {
+    for (const col of this.columns) {
+      const index = col.widgets.indexOf(portlet);
+      if (index !== -1) {
+        col.widgets.splice(index, 1);
+        break;
+      }
+    }
     this.onUserChange?.();
   }
   togglePortletSelector() {
@@ -1345,11 +1499,11 @@ var ModalResult = /* @__PURE__ */ ((ModalResult3) => {
   return ModalResult3;
 })(ModalResult || {});
 var ModalSize = /* @__PURE__ */ ((ModalSize2) => {
-  ModalSize2[ModalSize2["SMALL"] = 0] = "SMALL";
-  ModalSize2[ModalSize2["MEDIUM"] = 1] = "MEDIUM";
-  ModalSize2[ModalSize2["LARGE"] = 2] = "LARGE";
-  ModalSize2[ModalSize2["EXTRA"] = 3] = "EXTRA";
-  ModalSize2[ModalSize2["FULL"] = 4] = "FULL";
+  ModalSize2["SMALL"] = "small";
+  ModalSize2["MEDIUM"] = "medium";
+  ModalSize2["LARGE"] = "large";
+  ModalSize2["EXTRA"] = "extra";
+  ModalSize2["FULL"] = "full";
   return ModalSize2;
 })(ModalSize || {});
 var modalResultText = {
@@ -1367,12 +1521,12 @@ function createDialog(config) {
         <header class="dialog-header">${config.title}</header>
     `;
   let modalSize = {
-    [0 /* SMALL */]: "sm",
-    [1 /* MEDIUM */]: "md",
-    [2 /* LARGE */]: "lg",
-    [3 /* EXTRA */]: "xl",
-    [4 /* FULL */]: "fullscreen"
-  }[config.size ?? 2 /* LARGE */];
+    ["small" /* SMALL */]: "sm",
+    ["medium" /* MEDIUM */]: "md",
+    ["large" /* LARGE */]: "lg",
+    ["extra" /* EXTRA */]: "xl",
+    ["full" /* FULL */]: "fullscreen"
+  }[config.size ?? "large" /* LARGE */];
   el.className = `dialog modal-${modalSize}`;
   if (config.content instanceof HTMLElement)
     el.appendChild(config.content);
@@ -1413,19 +1567,19 @@ function createButtons(container, config) {
       switch (btn) {
         case "ok":
           button.className = "btn btn-primary";
-          button.textContent = katrid.i18n.gettext("OK");
+          button.textContent = gettext("OK");
           break;
         case "cancel":
-          button.textContent = katrid.i18n.gettext("Cancel");
+          button.textContent = gettext("Cancel");
           break;
         case "yes":
-          button.textContent = katrid.i18n.gettext("Yes");
+          button.textContent = gettext("Yes");
           break;
         case "no":
-          button.textContent = katrid.i18n.gettext("No");
+          button.textContent = gettext("No");
           break;
         case "close":
-          button.textContent = katrid.i18n.gettext("Close");
+          button.textContent = gettext("Close");
           break;
         default:
           button.textContent = btn;
@@ -1442,8 +1596,8 @@ function createButtons(container, config) {
       button.className = "btn btn-secondary";
       button.textContent = btn.text;
       button.type = "button";
-      if (btn.click)
-        button.addEventListener("click", btn.click);
+      if (btn.onClick)
+        button.addEventListener("click", btn.onClick);
       else {
         button.addEventListener("click", (evt) => {
           console.debug("button clicked", btn.modalResult);
@@ -1454,10 +1608,536 @@ function createButtons(container, config) {
     }
   }
 }
+
+// src/app/index.ts
+var app_exports = {};
+
+// src/intents.ts
+var registry = {};
+function intent(config) {
+  if (typeof config === "object") {
+    for (const [k, v] of Object.entries(config)) {
+      const handler = registry[k];
+      if (handler) {
+        handler(v);
+      }
+    }
+  }
+}
+intent.register = function(name, handler) {
+  registry[name] = handler;
+};
+
+// src/app/index.ts
+async function rpc(svcName, params) {
+  const svc = new Katrid.Services.ModelService(svcName);
+  const res = await svc.call("resolve_ref", params);
+  return res;
+}
+async function resolveRef(objName) {
+  const res = await rpc("ir.object", { name: objName });
+  return res.id;
+}
+intent.register("menu.click", async (menuId) => {
+  if (typeof menuId === "string" && !/^\d+$/.test(menuId)) {
+    menuId = await resolveRef(menuId);
+    if (menuId) {
+      Katrid.webApp.menuClick(menuId);
+    }
+  }
+});
+
+// src/forms/index.ts
+var forms_exports = {};
+__export(forms_exports, {
+  Form: () => Form,
+  createForm: () => createForm
+});
+
+// src/jsx-runtime.ts
+function jsx(tag, props, key) {
+  const { children, ...rest } = props;
+  if (typeof tag === "function") {
+    return tag({ ...props, children });
+  }
+  const el = document.createElement(tag);
+  for (const [key2, val] of Object.entries(rest)) {
+    if (key2 === "className" || key2 === "class") {
+      el.className = val;
+    } else if (key2.startsWith("on") && typeof val === "function") {
+      el.addEventListener(key2.toLowerCase().substring(2), val);
+    } else {
+      el.setAttribute(key2, val);
+    }
+  }
+  const childrenArray = Array.isArray(children) ? children : [children];
+  childrenArray.flat().forEach((child) => {
+    if (child instanceof Node) {
+      el.appendChild(child);
+    } else if (child !== null && child !== void 0) {
+      el.appendChild(document.createTextNode(String(child)));
+    }
+  });
+  return el;
+}
+var jsxs = jsx;
+
+// src/controls/buttons.tsx
+function Button({ children, ...props }) {
+  let className = `btn ${props.class || ""}`.trim();
+  const buttonType = props.buttonType || "secondary";
+  switch (buttonType) {
+    case "primary":
+      className += " btn-primary";
+      break;
+    case "secondary":
+      className += " btn-secondary";
+      break;
+    case "danger":
+      className += " btn-danger";
+      break;
+    case "success":
+      className += " btn-success";
+      break;
+    case "warning":
+      className += " btn-warning";
+      break;
+    default:
+      className += " btn-secondary";
+  }
+  if (!children && props.text)
+    children = /* @__PURE__ */ jsx("span", { children: props.text });
+  return /* @__PURE__ */ jsx("button", { type: "button", ...props, class: className, children });
+}
+
+// src/dialogs/utils.tsx
+function createButton(config) {
+  if (typeof config === "string")
+    return /* @__PURE__ */ jsx(Button, { text: config, onClick: (evt) => {
+      const dlg = evt.target.closest("dialog");
+      dlg.close(config);
+      dlg.remove();
+    } });
+  else if (typeof config === "object")
+    return /* @__PURE__ */ jsx(Button, { ...config });
+  else
+    return /* @__PURE__ */ jsx(Button, { text: modalResultText[config] });
+}
+function createDialogElement(config) {
+  const dlg = /* @__PURE__ */ jsxs("dialog", { class: "dialog", children: [
+    /* @__PURE__ */ jsx("header", { class: "dialog-header", children: /* @__PURE__ */ jsx("h3", { children: config.title || "" }) }),
+    /* @__PURE__ */ jsx("div", { class: "dialog-body", children: config.content }),
+    /* @__PURE__ */ jsx("footer", { class: "dialog-footer", children: config.buttons && config.buttons.map((b) => createButton(b)) })
+  ] });
+  if (config.size) {
+    switch (config.size) {
+      case "medium" /* MEDIUM */:
+        dlg.classList.add("dialog-md");
+        break;
+      case "large" /* LARGE */:
+        dlg.classList.add("dialog-lg");
+        break;
+    }
+  }
+  return dlg;
+}
+
+// src/forms/index.ts
+var fieldRegistry = {
+  string: "StringField",
+  text: "TextField",
+  int: "IntField",
+  float: "FloatField"
+};
+var BaseFieldWidget = class {
+  constructor(config) {
+    this.config = config;
+  }
+  createLabel() {
+    const label = document.createElement("label");
+    label.className = "control-label";
+    label.innerText = this.config.label || this.config.name;
+    return label;
+  }
+  createControl() {
+    const el = document.createElement("input");
+    el.className = "form-control";
+    this.setControlAttrs(el);
+    return el;
+  }
+  setControlAttrs(el) {
+    el.setAttribute("v-model", `record.${this.config.name}`);
+  }
+  createSection() {
+    const section = document.createElement("section");
+    section.className = "col-12";
+    section.appendChild(this.createLabel());
+    section.appendChild(this.createControl());
+    return section;
+  }
+};
+var StringFieldControl = class extends BaseFieldWidget {
+};
+var TextFieldControl = class extends BaseFieldWidget {
+  createControl() {
+    const el = document.createElement("textarea");
+    el.className = "form-control";
+    this.setControlAttrs(el);
+    return el;
+  }
+};
+var IntFieldControl = class extends BaseFieldWidget {
+  createControl() {
+    const el = document.createElement("input");
+    el.className = "form-control";
+    el.type = "number";
+    this.setControlAttrs(el);
+    return el;
+  }
+};
+var FloatFieldControl = class extends BaseFieldWidget {
+  createControl() {
+    const el = document.createElement("input");
+    el.className = "form-control";
+    el.type = "number";
+    this.setControlAttrs(el);
+    return el;
+  }
+};
+var controlRegistry = {
+  StringField: StringFieldControl,
+  TextField: TextFieldControl,
+  IntField: IntFieldControl,
+  FloatField: FloatFieldControl
+};
+var Form = class {
+  constructor(config) {
+    this.config = config;
+  }
+  create() {
+    const el = document.createElement("div");
+    const form = document.createElement("div");
+    form.className = "form";
+    el.appendChild(form);
+    for (const f of this.config.fields) {
+      this.createField(f, form);
+    }
+    this.element = el;
+    this.vm = Katrid.createVm({
+      data() {
+        return {
+          record: {}
+        };
+      }
+    });
+    this.vm.mount(el);
+    return el;
+  }
+  createField(config, container) {
+    const control = new (controlRegistry[fieldRegistry[config.type] || "StringField"] || StringFieldControl)(config);
+    container.appendChild(control.createSection());
+    return control;
+  }
+  showModal(config) {
+    if (!this.element) this.create();
+    const el = createDialogElement({
+      title: this.config.title,
+      content: this.element,
+      buttons: config?.buttons || ["OK", "Cancel"],
+      size: config?.size
+    });
+    this.dialogElement = el;
+    document.body.appendChild(el);
+    el.showModal();
+    return new Promise((resolve, reject) => {
+      el.addEventListener("close", () => {
+        resolve(el.returnValue);
+      });
+    });
+  }
+};
+function createForm(config) {
+  return new Form(config);
+}
+
+// src/data/client.ts
+var client_exports = {};
+__export(client_exports, {
+  ClientDatabase: () => ClientDatabase,
+  ClientTable: () => ClientTable
+});
+var ClientDatabase = class {
+  constructor(dbName, version = 1) {
+    this.dbName = dbName;
+    this.version = version;
+    this._active = false;
+  }
+  open() {
+    let req;
+    req = indexedDB.open(this.dbName, this.version);
+    return new Promise((resolve, reject) => {
+      req.onsuccess = (evt) => {
+        this._active = true;
+        this.db = evt.target.result;
+        resolve(this.db);
+      };
+      req.onerror = (evt) => reject(evt);
+      req.onupgradeneeded = (evt) => this.onUpgradeNeeded?.(evt);
+    });
+  }
+  close() {
+    return new Promise((resolve, reject) => {
+      this.db.onclose = (evt) => {
+        this._active = false;
+        resolve();
+      };
+      this.db.close();
+    });
+  }
+  async addRecord(storeName, record) {
+    if (!this._active)
+      await this.open();
+    const tx = this.db.transaction(storeName, "readwrite");
+    const store = tx.objectStore(storeName);
+    return new Promise((resolve, reject) => {
+      const req = store.add(record);
+      req.onsuccess = (evt) => resolve(req.result);
+      req.onerror = (evt) => reject(evt);
+    });
+  }
+  async putRecord(storeName, record, key) {
+    if (!this._active)
+      await this.open();
+    const tx = this.db.transaction(storeName, "readwrite");
+    const store = tx.objectStore(storeName);
+    return new Promise((resolve, reject) => {
+      tx.onerror = (evt) => {
+        console.error(evt.target.error);
+        reject(evt);
+      };
+      tx.oncomplete = (evt) => console.debug("putRecord tx complete");
+      const req = store.put(record, key);
+      req.onsuccess = (evt) => {
+        tx.commit();
+        resolve(req.result);
+      };
+      req.onerror = (evt) => {
+        console.error(evt.target.error);
+        reject(evt.target);
+      };
+    });
+  }
+  async getRecord(storeName, key) {
+    if (!this._active)
+      await this.open();
+    const tx = this.db.transaction(storeName, "readonly");
+    const store = tx.objectStore(storeName);
+    return new Promise((resolve, reject) => {
+      const req = store.get(key);
+      req.onsuccess = (evt) => {
+        resolve(req.result);
+      };
+      req.onerror = (evt) => reject(evt);
+    });
+  }
+  transaction(tables, mode = "readwrite") {
+    return this.db.transaction(tables, mode);
+  }
+};
+var ClientTable = class {
+  constructor(config) {
+    this.db = config.db;
+    this.name = config.name;
+  }
+  all(query) {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction([this.name], "readonly");
+      const store = tx.objectStore(this.name);
+      const req = store.getAll(query);
+      req.onsuccess = (evt) => resolve(req.result);
+      req.onerror = (evt) => reject(tx.error);
+    });
+  }
+  delete(key) {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction([this.name], "readwrite");
+      const store = tx.objectStore(this.name);
+      const req = store.delete(key);
+      req.onsuccess = (evt) => resolve(req.result);
+      req.onerror = (evt) => reject(tx.error);
+    });
+  }
+  clear() {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction([this.name], "readwrite");
+      const store = tx.objectStore(this.name);
+      const req = store.clear();
+      req.onsuccess = (evt) => resolve(req.result);
+      req.onerror = (evt) => reject(tx.error);
+    });
+  }
+  get(key) {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction([this.name], "readonly");
+      const store = tx.objectStore(this.name);
+      const req = store.get(key);
+      req.onsuccess = (evt) => resolve(req.result);
+      req.onerror = (evt) => reject(tx.error);
+    });
+  }
+  put(item, key) {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction([this.name], "readwrite");
+      const store = tx.objectStore(this.name);
+      let req;
+      if (key != null)
+        req = store.put(item);
+      else
+        req = store.put(item, key);
+      req.onsuccess = (evt) => resolve(req.result);
+      req.onerror = (evt) => reject(tx.error);
+    });
+  }
+};
+
+// src/ai/index.ts
+var ai_exports = {};
+__export(ai_exports, {
+  ChatPane: () => ChatPane
+});
+
+// src/ai/chat.ts
+var STYLE_ID = "oui-ai-chat-style";
+var CSS = `
+.ai-chat-host { display: flex; }
+.ai-chat-host > .ai-chat-main { flex: 1; min-width: 0; }
+.ai-chat-pane { display: flex; flex-direction: column; height: 100%; border-left: 1px solid #ddd; background: #fff; box-sizing: border-box; }
+.ai-chat-header { padding: 8px 12px; font-weight: 600; border-bottom: 1px solid #ddd; }
+.ai-chat-history { flex: 1 0 100px; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ai-chat-msg { max-width: 85%; padding: 6px 10px; border-radius: 8px; white-space: pre-wrap; word-wrap: break-word; }
+.ai-chat-msg.user { align-self: flex-end; background: #0d6efd; color: #fff; }
+.ai-chat-msg.agent { align-self: flex-start; background: #f1f3f5; color: #212529; }
+.ai-chat-msg.pending { opacity: .6; font-style: italic; }
+.ai-chat-input { display: flex; gap: 6px; padding: 8px; border-top: 1px solid #ddd; }
+.ai-chat-input textarea { flex: 1; resize: none; min-height: 38px; max-height: 120px; padding: 6px; font: inherit; }
+.ai-chat-host .ai-open-ticket { margin: 5px 0 10px 10px; display: block; }
+`;
+function injectStyle() {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = CSS;
+  document.head.appendChild(style);
+}
+var ChatPane = class {
+  constructor(target, options = {}) {
+    this.target = target;
+    this.options = options;
+    this.history = [];
+    this.busy = false;
+    injectStyle();
+    target.classList.add("ai-chat-host");
+    this.el = document.createElement("aside");
+    this.el.className = "ai-chat-pane";
+    this.el.style.width = options.width ?? "360px";
+    const header = document.createElement("header");
+    header.className = "ai-chat-header";
+    header.textContent = options.title ?? "AI Assistant";
+    this.historyEl = document.createElement("div");
+    this.historyEl.className = "ai-chat-history";
+    const form = document.createElement("form");
+    form.className = "ai-chat-input";
+    this.input = document.createElement("textarea");
+    this.input.rows = 1;
+    this.input.placeholder = options.placeholder ?? "Type a message...";
+    this.sendButton = document.createElement("button");
+    this.sendButton.type = "submit";
+    this.sendButton.className = "btn btn-primary";
+    this.sendButton.textContent = gettext("Send");
+    form.append(this.input, this.sendButton);
+    const a = document.createElement("a");
+    a.className = "ai-open-ticket";
+    a.textContent = gettext("Open a ticket...");
+    a.addEventListener("click", () => {
+      options.onOpenTicket?.();
+    });
+    this.el.append(header, this.historyEl, form, a);
+    target.appendChild(this.el);
+    form.addEventListener("submit", (evt) => {
+      evt.preventDefault();
+      this.send();
+    });
+    this.input.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter" && !evt.shiftKey) {
+        evt.preventDefault();
+        this.send();
+      }
+    });
+  }
+  /** Sends the current prompt text */
+  async send() {
+    const text = this.input.value.trim();
+    if (!text || this.busy) return;
+    this.input.value = "";
+    this.addMessage("user", text);
+    if (!this.options.onSend) return;
+    this.setBusy(true);
+    const pending = this.renderMessage("agent", "...");
+    pending.classList.add("pending");
+    try {
+      const reply = await this.options.onSend(text, this);
+      pending.remove();
+      if (typeof reply === "string") this.addMessage("agent", reply);
+    } catch (err) {
+      pending.remove();
+      this.addMessage("agent", `Error: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.setBusy(false);
+      this.input.focus();
+    }
+  }
+  addMessage(role, text) {
+    const msg = { role, text, date: /* @__PURE__ */ new Date() };
+    this.history.push(msg);
+    this.renderMessage(role, text);
+    return msg;
+  }
+  clear() {
+    this.history.length = 0;
+    this.historyEl.replaceChildren();
+  }
+  focus() {
+    this.input.focus();
+  }
+  destroy() {
+    this.el.remove();
+    this.target.classList.remove("ai-chat-host");
+  }
+  renderMessage(role, text) {
+    const el = document.createElement("div");
+    el.className = `ai-chat-msg ${role}`;
+    const conv = new showdown.Converter();
+    text = conv.makeHtml(text);
+    el.innerHTML = text.replace(/\n/g, "<br>");
+    this.historyEl.appendChild(el);
+    this.historyEl.scrollTop = this.historyEl.scrollHeight;
+    return el;
+  }
+  setBusy(value) {
+    this.busy = value;
+    this.sendButton.disabled = value;
+  }
+};
 export {
   homepage_exports as actions,
+  ai_exports as ai,
+  app_exports as app,
   menu_exports as controls,
+  client_exports as data,
   dialogs_exports as dialogs,
+  forms_exports as forms,
   table_utils_exports as grids,
+  i18n_exports as i18n,
+  intent,
   all_exports as portlets
 };

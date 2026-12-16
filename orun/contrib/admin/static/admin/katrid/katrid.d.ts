@@ -3719,12 +3719,16 @@ declare namespace Katrid.UI {
         protected create(): void;
         getGlobalSearch(): AppGlobalSearch;
         loadModules(items: IMenuInfo[]): void;
+        private setupMobileMenu;
+        private createTreeItem;
         createMenu(menu: IMenuInfo): HTMLAnchorElement;
         showMenu(li: HTMLElement): void;
+        private positionMenu;
         private _currentMenu;
         hideMenu(): void;
         createDropdownMenu(items: IMenuInfo[]): HTMLDivElement;
         createDropdownItem(item: IMenuInfo): HTMLAnchorElement;
+        private setMenuHref;
         createMenuItem(item: IMenuInfo, dropdownMenu: HTMLElement): HTMLElement;
         createUserMenu(): void;
     }

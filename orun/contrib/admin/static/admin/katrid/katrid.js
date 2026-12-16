@@ -18876,6 +18876,8 @@ var Katrid;
             constructor() {
                 super(...arguments);
                 this._menuClicked = false;
+                this.narrow = window.matchMedia('(width < 768px)');
+                this.appMenuTriggers = new Map();
             }
             create() {
                 this.app = Katrid.webApp;
@@ -18937,6 +18939,98 @@ var Katrid;
                     menuItem.classList.add('module-selector');
                     this.createMenu(item);
                 }
+                if (items.length)
+                    this.setupMobileMenu();
+            }
+            setupMobileMenu() {
+                const button = this.closest('.home-header').querySelector('#apps-button');
+                const aside = document.createElement('aside');
+                aside.id = 'left-menu';
+                aside.className = 'offcanvas offcanvas-start app-menu';
+                aside.tabIndex = -1;
+                aside.setAttribute('aria-labelledby', 'left-menu-title');
+                aside.innerHTML = `
+        <div class="offcanvas-header">
+          <h2 class="offcanvas-title h5" id="left-menu-title"></h2>
+          <button type="button" class="btn-close" data-bs-dismiss="offcanvas"
+                  aria-label="${Katrid.i18n.gettext('Close')}"></button>
+        </div>
+        <nav class="offcanvas-body" aria-labelledby="left-menu-title"></nav>`;
+                this.app.rootElement.append(aside);
+                const title = aside.querySelector('#left-menu-title');
+                const tree = aside.querySelector('nav');
+                let trigger;
+                let lastTrigger;
+                let lastHref;
+                aside.addEventListener('show.bs.offcanvas', (event) => {
+                    const appMenu = this.appMenuTriggers.get(event.relatedTarget);
+                    if (!appMenu) {
+                        event.preventDefault();
+                        return;
+                    }
+                    trigger = event.relatedTarget;
+                    trigger.setAttribute('aria-expanded', 'true');
+                    const action = this.app.$search?.action;
+                    const href = action ? this.app.formatActionHref(action) : location.hash;
+                    if (lastHref === href && lastTrigger === trigger)
+                        return;
+                    title.textContent = appMenu.name;
+                    tree.replaceChildren(...appMenu.children.map(item => this.createTreeItem(item, href)));
+                    lastTrigger = trigger;
+                    lastHref = href;
+                    tree.scrollTop = 0;
+                });
+                aside.addEventListener('hide.bs.offcanvas', () => trigger?.setAttribute('aria-expanded', 'false'));
+                tree.addEventListener('click', event => {
+                    if (event.target.closest('a[href]'))
+                        bootstrap.Offcanvas.getInstance(aside)?.hide();
+                });
+                const updateLayout = () => {
+                    const mobile = this.narrow.matches;
+                    this._menuClicked = false;
+                    this.hideMenu();
+                    bootstrap.Dropdown.getInstance(button)?.hide();
+                    bootstrap.Offcanvas.getInstance(aside)?.hide();
+                    this.navMenu.hidden = mobile;
+                    aside.hidden = !mobile;
+                    for (const link of this.appMenuTriggers.keys()) {
+                        link.classList.toggle('dropdown-toggle', mobile);
+                        if (mobile) {
+                            link.dataset.bsToggle = 'offcanvas';
+                            link.setAttribute('aria-controls', aside.id);
+                            link.href = '#' + aside.id;
+                            link.setAttribute('role', 'button');
+                            link.setAttribute('aria-expanded', 'false');
+                        }
+                        else {
+                            delete link.dataset.bsToggle;
+                            link.removeAttribute('aria-controls');
+                            link.removeAttribute('href');
+                            link.removeAttribute('role');
+                            link.removeAttribute('aria-expanded');
+                        }
+                    }
+                };
+                updateLayout();
+                this.narrow.addEventListener('change', updateLayout);
+            }
+            createTreeItem(item, currentHref) {
+                if (item.children?.length) {
+                    const group = document.createElement('details');
+                    const summary = document.createElement('summary');
+                    summary.textContent = item.name;
+                    group.append(summary, ...item.children.map(child => this.createTreeItem(child, currentHref)));
+                    group.open = item.id == this.app.currentMenu?.id || !!group.querySelector('[aria-current]');
+                    return group;
+                }
+                const link = document.createElement('a');
+                link.textContent = item.name;
+                if (item.url) {
+                    link.href = item.url;
+                    if (item.url === currentHref)
+                        link.setAttribute('aria-current', 'page');
+                }
+                return link;
             }
             createMenu(menu) {
                 let module = document.createElement('a');
@@ -18950,85 +19044,87 @@ var Katrid;
                 dropdown.append(module);
                 this.insertBefore(dropdown, this.navMenu);
                 dropdown.setAttribute('data-menu-id', menu.id.toString());
-                if (Katrid.isMobile) {
-                    module.classList.add('dropdown-toggle');
-                    dropdown.classList.add('mr-auto');
-                    if (menu.children?.length) {
-                        module.setAttribute('data-bs-toggle', 'dropdown');
-                        module.href = '#';
-                        let dropdownMenu = this.createDropdownMenu(menu.children);
-                        dropdown.append(dropdownMenu);
-                    }
+                if (menu.children?.length) {
+                    this.appMenuTriggers.set(module, menu);
+                    module.addEventListener('keydown', event => {
+                        if (this.narrow.matches && event.key === ' ') {
+                            event.preventDefault();
+                            module.click();
+                        }
+                    });
                 }
-                else {
-                    let ul = document.createElement('ul');
-                    ul.classList.add('navbar-nav', 'navbar-menu-group', 'mr-auto');
-                    ul.style.display = 'none';
-                    ul.setAttribute('data-parent-id', menu.id.toString());
-                    this.navMenu.append(ul);
-                    let menuClick = evt => {
-                        evt.stopPropagation();
-                        evt.preventDefault();
-                        this._menuClicked = !this._menuClicked || this._currentMenu !== evt.currentTarget;
-                        if (this._menuClicked)
-                            this.showMenu(evt.currentTarget);
-                        else
-                            this.hideMenu();
-                    };
-                    let pointerover = evt => {
+                let ul = document.createElement('ul');
+                ul.classList.add('navbar-nav', 'navbar-menu-group', 'mr-auto');
+                ul.style.display = 'none';
+                ul.setAttribute('data-parent-id', menu.id.toString());
+                this.navMenu.append(ul);
+                let menuClick = evt => {
+                    if (this.narrow.matches)
+                        return;
+                    evt.stopPropagation();
+                    evt.preventDefault();
+                    this._menuClicked = !this._menuClicked || this._currentMenu !== evt.currentTarget;
+                    if (this._menuClicked)
+                        this.showMenu(evt.currentTarget);
+                    else
                         this.hideMenu();
-                        if (this._menuClicked) {
-                            this.showMenu(evt.target);
+                };
+                let pointerover = evt => {
+                    if (this.narrow.matches)
+                        return;
+                    this.hideMenu();
+                    if (this._menuClicked) {
+                        this.showMenu(evt.target);
+                    }
+                    else
+                        this._timeout = setTimeout(() => this.showMenu(evt.target), MENU_DELAY);
+                };
+                let pointerout = () => {
+                    if (this.narrow.matches)
+                        return;
+                    clearTimeout(this._timeout);
+                    if (!this._menuClicked)
+                        this._timeout = setTimeout(() => this.hideMenu(), MENU_DELAY);
+                };
+                if (menu.children)
+                    for (let item of menu.children) {
+                        let li = document.createElement('li');
+                        li.classList.add('nav-item', 'dropdown');
+                        let a = document.createElement('a');
+                        a.classList.add('nav-link', 'dropdown-link', 'menu-item-action');
+                        a.setAttribute('id', 'ui-menu-' + item.id.toString());
+                        a.setAttribute('role', 'button');
+                        a.innerText = item.name;
+                        li.append(a);
+                        ul.append(li);
+                        if (item.children?.length) {
+                            a.classList.add('dropdown-toggle');
+                            a.tabIndex = 0;
+                            a.setAttribute('aria-expanded', 'false');
+                            li.addEventListener('click', menuClick);
+                            li.addEventListener('pointerenter', pointerover);
+                            li.addEventListener('pointerleave', pointerout);
+                            li.addEventListener('keydown', evt => {
+                                if (evt.target === a && (evt.key === 'Enter' || evt.key === ' ')) {
+                                    evt.preventDefault();
+                                    a.click();
+                                }
+                                else if (evt.key === 'Escape') {
+                                    this._menuClicked = false;
+                                    this.hideMenu();
+                                    a.focus();
+                                }
+                            });
+                            li.append(this.createDropdownMenu(item.children));
                         }
-                        else
-                            this._timeout = setTimeout(() => this.showMenu(evt.target), MENU_DELAY);
-                    };
-                    let pointerout = () => {
-                        clearTimeout(this._timeout);
-                        if (!this._menuClicked)
-                            this._timeout = setTimeout(() => this.hideMenu(), MENU_DELAY);
-                    };
-                    if (menu.children)
-                        for (let item of menu.children) {
-                            let li = document.createElement('li');
-                            li.classList.add('nav-item', 'dropdown');
-                            let a = document.createElement('a');
-                            a.classList.add('nav-link', 'dropdown-link', 'menu-item-action');
-                            a.setAttribute('id', 'ui-menu-' + item.id.toString());
-                            a.setAttribute('role', 'button');
-                            a.innerText = item.name;
-                            li.append(a);
-                            ul.append(li);
-                            if (item.children?.length) {
-                                a.classList.add('dropdown-toggle');
-                                a.tabIndex = 0;
-                                a.setAttribute('aria-expanded', 'false');
-                                li.addEventListener('click', menuClick);
-                                li.addEventListener('pointerenter', pointerover);
-                                li.addEventListener('pointerleave', pointerout);
-                                li.addEventListener('keydown', evt => {
-                                    if (evt.target === a && (evt.key === 'Enter' || evt.key === ' ')) {
-                                        evt.preventDefault();
-                                        a.click();
-                                    }
-                                    else if (evt.key === 'Escape') {
-                                        this._menuClicked = false;
-                                        this.hideMenu();
-                                        a.focus();
-                                    }
-                                });
-                                li.append(this.createDropdownMenu(item.children));
-                            }
-                            else {
-                                item.url = '#/app/?menu_id=' + this._rootItem.id.toString() + '&action=' + item.action;
-                                a.setAttribute('href', item.url);
-                                a.addEventListener('click', evt => {
-                                    evt.stopPropagation();
-                                    return false;
-                                });
-                            }
+                        else {
+                            this.setMenuHref(a, item);
+                            a.addEventListener('click', evt => {
+                                evt.stopPropagation();
+                                return false;
+                            });
                         }
-                }
+                    }
                 return module;
             }
             showMenu(li) {
@@ -19038,12 +19134,15 @@ var Katrid;
                     bootstrap.Dropdown.getInstance(openDropdown)?.hide();
                 li.classList.add('show');
                 li.querySelector('.nav-link')?.setAttribute('aria-expanded', 'true');
-                const dropdown = li.querySelector('.dropdown-menu');
+                this._currentMenu = li;
+                this.positionMenu();
+            }
+            positionMenu() {
+                const dropdown = this._currentMenu.querySelector('.dropdown-menu');
                 dropdown.style.left = '0';
                 const overflow = dropdown.getBoundingClientRect().right - document.documentElement.clientWidth + 8;
                 if (overflow > 0)
                     dropdown.style.left = `-${overflow}px`;
-                this._currentMenu = li;
             }
             hideMenu() {
                 clearTimeout(this._timeout);
@@ -19065,14 +19164,16 @@ var Katrid;
                 el.classList.add('dropdown-item', 'menu-item-action');
                 el.setAttribute('id', 'ui-menu-' + item.id.toString());
                 el.setAttribute('data-menu-id', item.id.toString());
-                if (item.url) {
-                    let url = item.url;
-                    if (url.startsWith('#/action/'))
-                        url += '?menu_id=' + this._rootItem.id;
-                    item.url = url;
-                    el.setAttribute('href', url);
-                }
+                this.setMenuHref(el, item);
                 return el;
+            }
+            setMenuHref(el, item) {
+                if (item.action && !item.children?.length)
+                    item.url = '#/app/?menu_id=' + this._rootItem.id + '&action=' + item.action;
+                else if (item.url?.startsWith('#/action/') && !item.url.includes('menu_id='))
+                    item.url += (item.url.includes('?') ? '&' : '?') + 'menu_id=' + this._rootItem.id;
+                if (item.url)
+                    el.setAttribute('href', item.url);
             }
             createMenuItem(item, dropdownMenu) {
                 if (item.children && item.children.length) {
@@ -19088,6 +19189,7 @@ var Katrid;
                         evt.stopPropagation();
                         evt.preventDefault();
                         ul.classList.toggle('show');
+                        this.positionMenu();
                     });
                     dropdownMenu.append(li);
                     for (let subItem of item.children)
@@ -19096,18 +19198,11 @@ var Katrid;
                 else {
                     let menuItem = this.createDropdownItem(item);
                     menuItem.innerText = item.name;
-                    if (item.action) {
-                        item.url = '#/app/?menu_id=' + this._rootItem.id + '&action=' + item.action;
-                        menuItem.setAttribute('href', item.url);
-                    }
                     if (item.action || item.url)
                         menuItem.addEventListener('click', evt => {
                             evt.stopPropagation();
                             this._menuClicked = false;
                             this.hideMenu();
-                            const module = this.querySelector('.navbar-menu-header.show');
-                            if (module)
-                                bootstrap.Dropdown.getInstance(module)?.hide();
                         });
                     dropdownMenu.append(menuItem);
                     return menuItem;
