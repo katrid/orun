@@ -386,3 +386,15 @@ msgstr "Assistente de IA"
 
 msgid "Ask to Agent"
 msgstr "Agente de IA"
+
+msgid "Open a ticket..."
+msgstr "Abrir um chamado..."
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "Save as default"
+msgstr "Salvar como padrão"
+
+msgid "Save as default for all users"
+msgstr "Salvar como padrão para todos os usuários"

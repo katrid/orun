@@ -3623,7 +3623,8 @@ var Katrid;
                         }
                     }
                 }
-                let vm = Katrid.createVm(component).mount(el);
+                this.app = Katrid.createVm(component);
+                let vm = this.app.mount(el);
                 this.vm = vm;
                 return vm;
             }
@@ -3668,7 +3669,10 @@ var Katrid;
         Forms.BaseView = BaseView;
         function compileButtons(container) {
             let sendFileCounter = 0;
-            container.querySelector('.status-field')?.after(container.lastElementChild);
+            const status = container.querySelector('.status-field');
+            if (status) {
+                status.parentElement.append(status);
+            }
             return container.querySelectorAll('button').forEach((btn, index) => {
                 let $btn = $(btn);
                 let type = $btn.attr('type');
@@ -4050,6 +4054,7 @@ var Katrid;
         `;
                 btn.appendChild(menu);
                 toolbar.appendChild(btn);
+                return menu;
             }
             createToolbar() {
                 let el = document.createElement('div');
@@ -5170,6 +5175,9 @@ var Katrid;
             }
             create(data) {
                 return this.model.create(data, this);
+            }
+            setFields(fields) {
+                this._fields = fields;
             }
             registerCallback(cb) {
                 this._callbacks.push(cb);
@@ -10663,7 +10671,6 @@ var Katrid;
                     this.controller = new Katrid.Forms.Views.Search.SearchViewController(this);
                     this.controller.setContent(this.domTemplate());
                     if (this.action?.context.search_default) {
-                        console.debug('load default', this.action.context.search_default);
                         setTimeout(() => this.load(this.action.context.search_default));
                     }
                 }
@@ -10703,6 +10710,58 @@ var Katrid;
                 menu.appendChild(div);
             }
             saveSearch() {
+                const body = document.createElement('div');
+                body.className = 'dialog-body';
+                const nameLabel = document.createElement('label');
+                nameLabel.className = 'form-label';
+                nameLabel.textContent = _.gettext('Name');
+                const name = document.createElement('input');
+                name.type = 'text';
+                name.name = 'name';
+                name.className = 'form-control mb-2';
+                nameLabel.append(name);
+                body.append(nameLabel);
+                const createCheckbox = (fieldName, text) => {
+                    const label = document.createElement('label');
+                    label.className = 'form-check';
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.name = fieldName;
+                    checkbox.className = 'form-check-input';
+                    const span = document.createElement('span');
+                    span.className = 'form-check-label';
+                    span.textContent = text;
+                    label.append(checkbox, span);
+                    body.append(label);
+                    return checkbox;
+                };
+                const isDefault = createCheckbox('default', _.gettext('Save as default'));
+                const shared = createCheckbox('shared', _.gettext('Share with all users'));
+                let defaultForAll;
+                if (Katrid.webApp.userInfo?.superuser)
+                    defaultForAll = createCheckbox('default_for_all', _.gettext('Save as default for all users'));
+                const dlg = oui.dialogs.createDialog({
+                    title: _.gettext('Save current search'),
+                    content: body,
+                    size: oui.dialogs.ModalSize.MEDIUM,
+                    buttons: ['ok', 'cancel'],
+                });
+                dlg.addEventListener('close', () => {
+                    if (dlg.returnValue === 'ok')
+                        this._saveSearch({
+                            name: name.value,
+                            default: isDefault.checked,
+                            shared: shared.checked,
+                            defaultForAll: defaultForAll?.checked ?? false,
+                        });
+                });
+                document.body.append(dlg);
+                dlg.showModal();
+            }
+            _saveSearch(options) {
+                if (!options.name) {
+                    throw new katrid.ui.dialogs.ValidationError('Name is required');
+                }
             }
             renderTo(container) {
                 super.renderTo(container);
@@ -10801,7 +10860,7 @@ var Katrid;
                 this.rowSelector = false;
                 this.columns = [];
             }
-            render(list, records) {
+            render(list, recordsRef) {
                 list.classList.add('list-view');
                 let options = this.options || { rowSelector: true, showStar: false, allowGrouping: true };
                 let _options = list.getAttribute('data-options');
@@ -10840,7 +10899,7 @@ var Katrid;
                 }
                 this.tRow.setAttribute(':data-id', 'record.id');
                 this.tRow.setAttribute('v-if', '!groups');
-                this.tRow.setAttribute('v-for', `(record, index) in ${records || 'records'}`);
+                this.tRow.setAttribute('v-for', `(record, index) in ${recordsRef || 'records'}`);
                 this.tRow.setAttribute(':selected', 'record.$selected');
                 this.tRow.setAttribute('v-on:contextmenu', 'recordContextMenu(record, index, $event)');
                 table.setAttribute('v-on:contextmenu', 'tableContextMenu($event)');
@@ -10936,10 +10995,142 @@ var Katrid;
                 this.forms = {};
                 this._readonly = true;
                 this.rowSelector = true;
+                this.selectedFields = null;
                 this._systemContextMenuCreated = false;
                 this.allowGrouping = true;
             }
             static { this.viewType = 'list'; }
+            createSettingsMenu(toolbar) {
+                const menu = super.createSettingsMenu(toolbar);
+                const li = document.createElement('li');
+                const item = document.createElement('a');
+                item.className = 'dropdown-item';
+                item.textContent = Katrid.i18n.gettext('Select Fields');
+                item.setAttribute('v-on:click', 'selectFields()');
+                li.append(item);
+                menu.append(li);
+                return menu;
+            }
+            async selectFields() {
+                const allFields = this.model.allFields || this.model.fields;
+                const dlg = new katrid.ui.Dialog({
+                    title: Katrid.i18n.gettext('Select Fields'),
+                    buttons: ['ok', 'cancel'],
+                });
+                dlg.dialog.classList.add('dialog-lg');
+                const body = dlg.dialog.querySelector('.dialog-body');
+                body.style.display = 'flex';
+                body.style.flexDirection = 'column';
+                body.style.flex = '0 0 500px';
+                const list = document.createElement('div');
+                list.className = 'select-fields-list';
+                list.style.flex = '1 1 auto';
+                list.style.overflowY = 'auto';
+                list.style.height = '400px';
+                for (const [name, field] of Object.entries(allFields)) {
+                    const label = document.createElement('label');
+                    label.className = 'form-check';
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.className = 'form-check-input';
+                    checkbox.name = name;
+                    checkbox.checked = name in this.fields;
+                    const caption = document.createElement('span');
+                    caption.className = 'form-check-label';
+                    caption.textContent = field.caption || name;
+                    label.append(checkbox, caption);
+                    list.append(label);
+                }
+                const search = document.createElement('input');
+                search.type = 'search';
+                search.className = 'form-control mb-2';
+                search.placeholder = Katrid.i18n.gettext('Search...');
+                search.addEventListener('input', () => {
+                    const term = search.value.trim().toLowerCase();
+                    for (const label of Array.from(list.children)) {
+                        const name = label.querySelector('input').name.toLowerCase();
+                        const caption = label.textContent.toLowerCase();
+                        const match = !term || caption.includes(term) || name.includes(term);
+                        label.style.display = match ? '' : 'none';
+                    }
+                });
+                body.append(search, list);
+                if (await dlg.showModal() === 'ok') {
+                    const selected = Array.from(list.querySelectorAll('input:checked')).map(el => el.name);
+                    if (!selected?.length) {
+                        throw new katrid.ui.dialogs.ValidationError('Please select at least one field');
+                    }
+                    const current = this.selectedFields || this.$columns?.filter(f => f).map(f => f.name) || [];
+                    const ordered = current.filter(name => selected.includes(name));
+                    for (const name of selected)
+                        if (!ordered.includes(name))
+                            ordered.push(name);
+                    this.setSelectedFields(ordered);
+                    return ordered;
+                }
+            }
+            setSelectedFields(fields) {
+                this.selectedFields = fields;
+                const allFields = this.model.allFields || this.model.fields;
+                for (const fieldName of fields) {
+                    if (allFields[fieldName]) {
+                        const field = allFields[fieldName];
+                        this.fields[fieldName] = field;
+                        this.model.fields[fieldName] = field;
+                    }
+                }
+                this.datasource.setFields(fields);
+                this.refreshTemplate(this.createListTemplate(fields));
+            }
+            createListTemplate(fields) {
+                if (this._originalHtml == null)
+                    this._originalHtml = this.html || this.template?.innerHTML || this.autoCreateView().outerHTML;
+                const list = Katrid.html(this._originalHtml);
+                const original = {};
+                for (const f of Array.from(list.querySelectorAll(':scope > field'))) {
+                    const name = f.getAttribute('name');
+                    if (name)
+                        original[name] = f;
+                    f.remove();
+                }
+                for (const name of fields) {
+                    let f = original[name];
+                    if (!f) {
+                        f = document.createElement('field');
+                        f.setAttribute('name', name);
+                    }
+                    list.append(f);
+                }
+                return list;
+            }
+            refreshTemplate(template) {
+                if (template) {
+                    this.html = typeof template === 'string' ? template : template.outerHTML;
+                    this.template = null;
+                }
+                const oldEl = this.element;
+                const parent = oldEl?.parentElement;
+                const next = oldEl?.nextSibling;
+                this.app?.unmount();
+                this.app = null;
+                oldEl?.remove();
+                this.element = null;
+                this.vm = null;
+                this.forms = {};
+                this.createElement();
+                this.createVm(this.element);
+                if (parent) {
+                    parent.insertBefore(this.element, next);
+                }
+                else if (this.container) {
+                    this.container.append(this.element);
+                }
+                if (this.searchView && this.toolbarVisible)
+                    this.setSearchView(this.searchView);
+                if (this.active)
+                    this.setActive(true);
+                this.refresh();
+            }
             static createViewModeButton(container) {
                 let btn = document.createElement('button');
                 btn.type = 'button';
@@ -11098,6 +11289,9 @@ var Katrid;
                 let me = this;
                 let comp = super.createComponent();
                 Object.assign(comp.methods, {
+                    selectFields() {
+                        return me.selectFields();
+                    },
                     tableContextMenu(event) {
                         Forms.tableContextMenu.call(this, ...arguments);
                     },
@@ -15144,6 +15338,133 @@ var katrid;
         });
     })(ui = katrid.ui || (katrid.ui = {}));
 })(katrid || (katrid = {}));
+var oui;
+(function (oui) {
+    var dialogs;
+    (function (dialogs) {
+        let ModalResult;
+        (function (ModalResult) {
+            ModalResult["OK"] = "ok";
+            ModalResult["CANCEL"] = "cancel";
+            ModalResult["YES"] = "yes";
+            ModalResult["NO"] = "no";
+            ModalResult["NONE"] = "none";
+        })(ModalResult = dialogs.ModalResult || (dialogs.ModalResult = {}));
+        let ModalSize;
+        (function (ModalSize) {
+            ModalSize[ModalSize["SMALL"] = 0] = "SMALL";
+            ModalSize[ModalSize["MEDIUM"] = 1] = "MEDIUM";
+            ModalSize[ModalSize["LARGE"] = 2] = "LARGE";
+            ModalSize[ModalSize["EXTRA"] = 3] = "EXTRA";
+            ModalSize[ModalSize["FULL"] = 4] = "FULL";
+        })(ModalSize = dialogs.ModalSize || (dialogs.ModalSize = {}));
+        function createDialog(config) {
+            const el = document.createElement('dialog');
+            if (config.title)
+                el.innerHTML = `
+        <header class="dialog-header">${config.title}</header>
+    `;
+            let modalSize = {
+                [ModalSize.SMALL]: 'sm',
+                [ModalSize.MEDIUM]: 'md',
+                [ModalSize.LARGE]: 'lg',
+                [ModalSize.EXTRA]: 'xl',
+                [ModalSize.FULL]: 'fullscreen',
+            }[config.size ?? ModalSize.LARGE];
+            el.className = `dialog modal-${modalSize}`;
+            if (config.content instanceof HTMLElement)
+                el.appendChild(config.content);
+            else if (typeof config.content === 'string') {
+                const body = document.createElement('div');
+                body.className = 'dialog-body';
+                body.innerHTML = config.content;
+                el.appendChild(body);
+            }
+            const footer = document.createElement('footer');
+            footer.className = 'dialog-footer';
+            if (config.buttons)
+                createButtons(footer, config);
+            el.appendChild(footer);
+            el.addEventListener('close', evt => {
+                el.remove();
+            });
+            return el;
+        }
+        dialogs.createDialog = createDialog;
+        function showDialog(config) {
+            const dlg = createDialog(config);
+            dlg.addEventListener('cancel', () => {
+                dlg.remove();
+            });
+            document.body.appendChild(dlg);
+            if (config.modal == null || config.modal)
+                dlg.showModal();
+            else
+                dlg.show();
+            return new Promise((resolve, reject) => {
+                dlg.addEventListener('close', evt => {
+                    resolve(dlg.returnValue);
+                });
+                dlg.addEventListener('cancel', evt => {
+                    resolve(null);
+                });
+            });
+        }
+        dialogs.showDialog = showDialog;
+        function createButtons(container, config) {
+            for (const btn of config.buttons) {
+                if (typeof btn === 'string') {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'btn btn-secondary';
+                    switch (btn) {
+                        case 'ok':
+                            button.className = 'btn btn-primary';
+                            button.textContent = katrid.i18n.gettext('OK');
+                            break;
+                        case 'cancel':
+                            button.textContent = katrid.i18n.gettext('Cancel');
+                            break;
+                        case 'yes':
+                            button.textContent = katrid.i18n.gettext('Yes');
+                            break;
+                        case 'no':
+                            button.textContent = katrid.i18n.gettext('No');
+                            break;
+                        case 'close':
+                            button.textContent = katrid.i18n.gettext('Close');
+                            break;
+                        default:
+                            button.textContent = btn;
+                    }
+                    button.addEventListener('click', evt => {
+                        container.closest('dialog').close(btn);
+                        container.dispatchEvent(new CustomEvent('dialog-button-click', { detail: { button: btn } }));
+                    });
+                    container.appendChild(button);
+                }
+                else if (btn instanceof HTMLElement) {
+                    container.appendChild(btn);
+                }
+                else if (btn.text) {
+                    const button = document.createElement('button');
+                    button.className = 'btn btn-secondary';
+                    button.textContent = btn.text;
+                    button.type = 'button';
+                    const onClick = btn.onClick || btn.click;
+                    if (onClick)
+                        button.addEventListener('click', onClick);
+                    else {
+                        button.addEventListener('click', evt => {
+                            container.closest('dialog').close(btn.modalResult);
+                        });
+                    }
+                    container.appendChild(button);
+                }
+            }
+        }
+    })(dialogs = oui.dialogs || (oui.dialogs = {}));
+})(oui || (oui = {}));
 var oui;
 (function (oui) {
     var services;

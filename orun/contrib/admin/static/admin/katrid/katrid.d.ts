@@ -958,6 +958,7 @@ declare namespace Katrid.Forms {
         protected createDialog(content: HTMLElement, buttons?: string[] | any[]): HTMLElement;
         scripts: string[];
         _readyEventListeners: any[];
+        app: any;
         protected createVm(el: HTMLElement): any;
         beforeRender(templ: HTMLElement): HTMLElement;
         createElement(): void;
@@ -1064,7 +1065,7 @@ declare namespace Katrid.Forms {
         domTemplate(): HTMLElement;
         beforeRender(template: HTMLElement): HTMLElement;
         protected renderTemplate(template: HTMLElement): HTMLElement;
-        protected createSettingsMenu(toolbar: HTMLElement): void;
+        protected createSettingsMenu(toolbar: HTMLElement): HTMLElement;
         createToolbar(): HTMLElement;
         dialogPromise: Promise<any>;
         generateHelp(help: any): void;
@@ -1365,6 +1366,7 @@ declare namespace Katrid.Data {
         private _callbacks;
         constructor(config: IDataSourceConfig);
         create(data?: any): DataRecord;
+        setFields(fields: string[]): void;
         registerCallback(cb: any): void;
         unregisterCallback(cb: any): void;
         get pageIndex(): number;
@@ -2298,6 +2300,12 @@ declare namespace Katrid.Forms {
         load(params: any): void;
         protected _createFavoritesMenu(): void;
         saveSearch(): void;
+        protected _saveSearch(options: {
+            name: string;
+            default: boolean;
+            shared: boolean;
+            defaultForAll: boolean;
+        }): void;
         renderTo(container: HTMLElement): void;
         protected getFieldConditions(field: Katrid.Data.Field): any;
     }
@@ -2320,7 +2328,7 @@ declare namespace Katrid.Forms {
         inlineEditor: boolean;
         rowSelector: boolean;
         constructor(viewInfo: Katrid.Forms.IModelViewInfo, options?: any);
-        render(list: HTMLElement, records?: string): HTMLElement;
+        render(list: HTMLElement, recordsRef?: string): HTMLElement;
         columns: Katrid.Data.Field[];
         addField(fld: HTMLElement): void;
         compile(): void;
@@ -2332,6 +2340,13 @@ declare namespace Katrid.Forms {
         protected _readonly: boolean;
         rowSelector: boolean;
         context: any;
+        protected createSettingsMenu(toolbar: HTMLElement): HTMLElement;
+        selectFields(): Promise<string[]>;
+        selectedFields: string[];
+        setSelectedFields(fields: string[]): void;
+        private _originalHtml;
+        createListTemplate(fields: string[]): HTMLElement;
+        refreshTemplate(template?: string | HTMLElement): void;
         static createViewModeButton(container: HTMLElement): void;
         static createSearchDialog(config?: any): Promise<TableView>;
         protected create(info: Katrid.Forms.IModelViewInfo): void;
@@ -2974,6 +2989,37 @@ declare namespace katrid.ui {
         protected parentNotification(record: any): Promise<void>;
         protected _createComment(comment: any): HTMLElement;
     }
+}
+declare namespace oui.dialogs {
+    enum ModalResult {
+        OK = "ok",
+        CANCEL = "cancel",
+        YES = "yes",
+        NO = "no",
+        NONE = "none"
+    }
+    enum ModalSize {
+        SMALL = 0,
+        MEDIUM = 1,
+        LARGE = 2,
+        EXTRA = 3,
+        FULL = 4
+    }
+    type ButtonConfig = ModalResult | string | HTMLElement | {
+        text: string;
+        modalResult?: ModalResult | string;
+        onClick?: (evt: MouseEvent) => void;
+        click?: (evt: MouseEvent) => void;
+    };
+    type DialogConfig = {
+        buttons: ButtonConfig[];
+        title?: string;
+        content?: string | HTMLElement;
+        modal?: boolean;
+        size?: ModalSize;
+    };
+    function createDialog(config: DialogConfig): HTMLDialogElement;
+    function showDialog(config: DialogConfig): Promise<any>;
 }
 declare namespace oui.services {
     class ModelService {
