@@ -13829,6 +13829,7 @@ var Katrid;
                 for (let el of this._elements)
                     el.remove();
                 this._elements = [];
+                this.activeItem = null;
                 adjustPopoverPos(this.target, this.el);
             }
             init() {
@@ -14246,6 +14247,97 @@ var Katrid;
             }
         }
         UI.InputAutoComplete = InputAutoComplete;
+        class OptionAutoComplete extends BaseAutoComplete {
+            onInput() {
+                this.term = this.input.value;
+                this.showMenu();
+            }
+            setValue(item, el) {
+                const previousValue = this.value;
+                const event = super.setValue(item, el);
+                if (item && !event.defaultPrevented)
+                    this.onChange(item.id, previousValue !== item.id);
+                return event;
+            }
+        }
+        class SelectAutocomplete extends Katrid.WebComponent {
+            constructor() {
+                super(...arguments);
+                this.optionsObserver = new MutationObserver(() => this.refreshOptions());
+            }
+            connectedCallback() {
+                super.connectedCallback();
+                this.refreshOptions();
+                this.optionsObserver.observe(this, {
+                    subtree: true,
+                    childList: true,
+                    characterData: true,
+                    attributes: true,
+                    attributeFilter: ['value', 'label', 'disabled', 'selected'],
+                });
+            }
+            disconnectedCallback() {
+                this.optionsObserver.disconnect();
+                this.autocomplete.hideMenu();
+            }
+            create() {
+                if (Object.prototype.hasOwnProperty.call(this, 'value')) {
+                    const value = this.value;
+                    delete this.value;
+                    this.value = value;
+                }
+                const control = document.createElement('div');
+                const input = document.createElement('input');
+                input.className = 'form-field';
+                input.autocomplete = 'off';
+                input.spellcheck = false;
+                input.placeholder = this.getAttribute('placeholder') || '';
+                if (this.hasAttribute('aria-label'))
+                    input.setAttribute('aria-label', this.getAttribute('aria-label'));
+                input.addEventListener('change', event => event.stopPropagation());
+                control.append(input);
+                this.append(control);
+                this.autocomplete = new OptionAutoComplete({ el: control });
+                this.autocomplete.onChange = (value, changed) => {
+                    this.requestedValue = value;
+                    if (changed)
+                        this.dispatchEvent(new Event('change', { bubbles: true }));
+                };
+            }
+            get value() {
+                return this.autocomplete ? this.autocomplete.value ?? '' : this.requestedValue ?? '';
+            }
+            set value(value) {
+                this.requestedValue = String(value);
+                if (this.autocomplete)
+                    this.refreshOptions();
+            }
+            refreshOptions() {
+                const options = Array.from(this.querySelectorAll(':scope > option'));
+                for (const option of options)
+                    option.hidden = true;
+                const items = options.map(option => ({
+                    id: option.value,
+                    text: option.label,
+                    template: () => {
+                        const link = document.createElement('a');
+                        link.className = 'dropdown-item';
+                        link.textContent = option.label;
+                        return link;
+                    },
+                }));
+                const value = this.requestedValue ?? this.getAttribute('value');
+                const selectedIndex = value === null
+                    ? options.findIndex(option => option.defaultSelected)
+                    : items.findIndex(item => item.id === value);
+                this.autocomplete.hideMenu();
+                this.autocomplete.term = '';
+                this.autocomplete.setSource(items.filter((_, index) => !options[index].disabled));
+                this.autocomplete.selectedItem = items[selectedIndex];
+            }
+        }
+        UI.SelectAutocomplete = SelectAutocomplete;
+        Katrid.define('select-autocomplete', SelectAutocomplete);
         Katrid.component('input-autocomplete', {
             props: ['modelValue', 'items'],
             template: '<input-autocomplete/>',
