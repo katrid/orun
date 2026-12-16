@@ -339,7 +339,7 @@ class Filter(models.Model):
             if not request.user.is_superuser:
                 raise PermissionError('Permission denied!')
         # delete filter by name if exists
-        obj = cls.objects.filter(name=name, user=request.user)
+        obj = cls.objects.filter(name=name, user=request.user, action_id=action_id)
         if obj:
             obj.delete()
         if is_default_for_all:
