@@ -56,6 +56,7 @@ declare namespace Katrid.Specification {
             caption?: string;
             template?: string;
             domain?: any;
+            filters?: any[];
         }
         interface IModelWindowActionInfo extends IActionInfo {
             viewsInfo: Record<string, IViewInfo>;
@@ -357,6 +358,7 @@ declare namespace Katrid.Actions {
         records?: any[];
         fields?: Record<string, IFieldInfo>;
         info?: Katrid.Specification.UI.IModelWindowActionInfo;
+        filters?: any[];
     }
     class WindowAction extends Katrid.Actions.Action {
         static actionType: string;
@@ -1027,6 +1029,7 @@ declare namespace Katrid.Forms {
         protected _loadingHandle: any;
         protected info: IModelViewInfo;
         static contributions: ViewContributions;
+        selectedFields: string[];
         constructor(info: IModelViewInfo);
         static viewType: string;
         static fromTemplate(action: Katrid.Actions.WindowAction, model: Katrid.Data.Model, template: string): ModelView;
@@ -2247,6 +2250,16 @@ declare namespace Katrid.Forms {
     export {};
 }
 declare namespace Katrid.Forms {
+    export interface IUserFilter {
+        id: number;
+        name: string;
+        is_default: boolean;
+        filter: string | IUserFilterData;
+    }
+    export interface IUserFilterData {
+        selected_fields?: string[];
+        [key: string]: any;
+    }
     export interface WidgetOptions {
         el?: Element;
         parent?: Element;
@@ -2298,6 +2311,17 @@ declare namespace Katrid.Forms {
         controller: Katrid.Forms.Views.Search.SearchViewController;
         render(): HTMLElement;
         load(params: any): void;
+        loadFilter(filter: IUserFilter): void;
+        parseUserFilter(filter: IUserFilter): IUserFilterData;
+        private _pendingSelectedFields;
+        protected _applyPendingSelectedFields(): void;
+        private _userFilterFieldsView;
+        protected _resetUserFilterFields(): void;
+        private _userFilterFacet;
+        removeUserFilterFacet(): void;
+        loadFilters(filters: IUserFilter[]): void;
+        userFilters: IUserFilter[];
+        loadDefaultFilter(): IUserFilter;
         protected _createFavoritesMenu(): void;
         saveSearch(): void;
         protected _saveSearch(options: {
@@ -2305,7 +2329,8 @@ declare namespace Katrid.Forms {
             default: boolean;
             shared: boolean;
             defaultForAll: boolean;
-        }): void;
+        }): Promise<void>;
+        dump(): any;
         renderTo(container: HTMLElement): void;
         protected getFieldConditions(field: Katrid.Data.Field): any;
     }
@@ -2342,8 +2367,9 @@ declare namespace Katrid.Forms {
         context: any;
         protected createSettingsMenu(toolbar: HTMLElement): HTMLElement;
         selectFields(): Promise<string[]>;
-        selectedFields: string[];
         setSelectedFields(fields: string[]): void;
+        private _originalFieldNames;
+        resetSelectedFields(): void;
         private _originalHtml;
         createListTemplate(fields: string[]): HTMLElement;
         refreshTemplate(template?: string | HTMLElement): void;
@@ -2615,6 +2641,15 @@ declare namespace Katrid.Forms.Views.Search {
         refresh(): any;
         load(searchView: any): void;
         destroy(): void;
+        getParamValues(): any[];
+    }
+    class UserFilterFacet extends FacetView {
+        filter: Katrid.Forms.IUserFilter;
+        onRemove?: () => void;
+        constructor(filter: Katrid.Forms.IUserFilter, onRemove?: () => void);
+        clear(): void;
+        get caption(): string;
+        get templateValue(): string;
         getParamValues(): any[];
     }
 }

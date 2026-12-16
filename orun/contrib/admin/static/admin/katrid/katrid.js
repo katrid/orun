@@ -10310,8 +10310,12 @@ var Katrid;
                 this._dataOffsetLimit = 1;
                 this.pageSize = 100;
                 this.action = action || info.action;
-                if (info.resultView)
+                if (info.resultView) {
                     this.resultView = info.resultView;
+                }
+                if (action?.config?.filters) {
+                    this.userFilters = action.config.filters;
+                }
             }
             get resultView() {
                 return this._resultView;
@@ -10320,6 +10324,7 @@ var Katrid;
                 this._resultView = value;
                 if (this.vm)
                     this.vm.recordCount = value.recordCount;
+                this._applyPendingSelectedFields();
             }
             getComponentData() {
                 return {
@@ -10391,7 +10396,14 @@ var Katrid;
                         this.searchValue = undefined;
                     },
                     newCondition() {
-                        this.tempConditions.push({ fieldName: null, $field: null, condition: null, value: null, value2: null, values: null });
+                        this.tempConditions.push({
+                            fieldName: null,
+                            $field: null,
+                            condition: null,
+                            value: null,
+                            value2: null,
+                            values: null
+                        });
                     },
                     applyFilter() {
                         this.addFieldCondition();
@@ -10445,7 +10457,10 @@ var Katrid;
                     },
                     addCustomGroupField(field) {
                         if (field) {
-                            let group = Katrid.Forms.Views.Search.SearchGroups.fromField({ view: this.$view, field: this.$view.fields[field] });
+                            let group = Katrid.Forms.Views.Search.SearchGroups.fromField({
+                                view: this.$view,
+                                field: this.$view.fields[field]
+                            });
                             this.$view.controller.groups.push(group);
                             group.items[0].toggle();
                         }
@@ -10673,6 +10688,7 @@ var Katrid;
                     if (this.action?.context.search_default) {
                         setTimeout(() => this.load(this.action.context.search_default));
                     }
+                    this.loadDefaultFilter();
                 }
                 if (this.container)
                     this.container.append(this.element);
@@ -10681,6 +10697,64 @@ var Katrid;
             }
             load(params) {
                 this.controller.load(params);
+            }
+            loadFilter(filter) {
+                this.removeUserFilterFacet();
+                this._userFilterFacet = new Katrid.Forms.Views.Search.UserFilterFacet(filter, () => this._resetUserFilterFields());
+                this.controller.addFacet(this._userFilterFacet);
+                const data = this.parseUserFilter(filter);
+                if (Array.isArray(data?.selected_fields) && data.selected_fields.length) {
+                    this._pendingSelectedFields = data.selected_fields;
+                    this._applyPendingSelectedFields();
+                }
+                else
+                    this._resetUserFilterFields();
+            }
+            parseUserFilter(filter) {
+                if (!filter?.filter)
+                    return null;
+                if (typeof filter.filter === 'object')
+                    return filter.filter;
+                try {
+                    return JSON.parse(filter.filter);
+                }
+                catch (err) {
+                    console.error(`Invalid user filter "${filter.name}"`, err);
+                    return null;
+                }
+            }
+            _applyPendingSelectedFields() {
+                const view = this._resultView;
+                if (!this._pendingSelectedFields || !(view instanceof Katrid.Forms.TableView) || !view.element)
+                    return;
+                const fields = this._pendingSelectedFields;
+                this._pendingSelectedFields = null;
+                view.setSelectedFields(fields);
+                this._userFilterFieldsView = view;
+            }
+            _resetUserFilterFields() {
+                this._pendingSelectedFields = null;
+                const view = this._userFilterFieldsView;
+                this._userFilterFieldsView = null;
+                view?.resetSelectedFields();
+            }
+            removeUserFilterFacet() {
+                if (!this._userFilterFacet)
+                    return;
+                const facets = this.vm.facets;
+                const i = facets.findIndex(f => f instanceof Katrid.Forms.Views.Search.UserFilterFacet);
+                if (i > -1)
+                    facets.splice(i, 1);
+                this._userFilterFacet = null;
+            }
+            loadFilters(filters) {
+                this.userFilters = filters;
+            }
+            loadDefaultFilter() {
+                const filter = this.userFilters?.find(f => f.is_default);
+                if (filter)
+                    this.loadFilter(filter);
+                return filter;
             }
             _createFavoritesMenu() {
                 let menu = this.element.querySelector('#btn-favorites').parentElement.querySelector('.dropdown-menu');
@@ -10694,20 +10768,18 @@ var Katrid;
                 menu.appendChild(div);
                 div.className = 'col-12';
                 div.setAttribute('style', 'padding: 0 10px;');
-                let checkbox = document.createElement('input');
-                checkbox.type = 'checkbox';
-                checkbox.className = 'form-field form-control';
-                let label = document.createElement('label');
-                label.className = 'checkbox';
-                label.appendChild(checkbox);
-                label.innerText = _.gettext('Save as default');
-                let span = document.createElement('i');
-                span.className = 'fas';
-                label.appendChild(span);
-                div.appendChild(label);
                 div = document.createElement('div');
                 div.className = 'dropdown-divider';
                 menu.appendChild(div);
+                if (this.userFilters) {
+                    for (const f of this.userFilters) {
+                        const el = document.createElement('a');
+                        el.className = 'dropdown-item';
+                        el.innerText = f.name;
+                        el.addEventListener('click', () => this.loadFilter(f));
+                        menu.appendChild(el);
+                    }
+                }
             }
             saveSearch() {
                 const body = document.createElement('div');
@@ -10758,10 +10830,26 @@ var Katrid;
                 document.body.append(dlg);
                 dlg.showModal();
             }
-            _saveSearch(options) {
+            async _saveSearch(options) {
                 if (!options.name) {
                     throw new katrid.ui.dialogs.ValidationError('Name is required');
                 }
+                const svc = new Katrid.Services.ModelService('ui.filter');
+                const res = await svc.call('admin_save_filter', {
+                    name: options.name,
+                    action_id: this.action.id,
+                    search: this.dump(),
+                    is_default: options.default,
+                    shared: options.shared,
+                    is_default_for_all: options.defaultForAll,
+                });
+            }
+            dump() {
+                const info = {};
+                if (this._resultView.selectedFields) {
+                    info.selected_fields = this._resultView.selectedFields;
+                }
+                return info;
             }
             renderTo(container) {
                 super.renderTo(container);
@@ -10995,7 +11083,6 @@ var Katrid;
                 this.forms = {};
                 this._readonly = true;
                 this.rowSelector = true;
-                this.selectedFields = null;
                 this._systemContextMenuCreated = false;
                 this.allowGrouping = true;
             }
@@ -11070,8 +11157,13 @@ var Katrid;
                 }
             }
             setSelectedFields(fields) {
-                this.selectedFields = fields;
                 const allFields = this.model.allFields || this.model.fields;
+                fields = fields.filter(name => name in allFields);
+                if (!fields.length)
+                    return;
+                if (this._originalFieldNames == null)
+                    this._originalFieldNames = Object.keys(this.fields);
+                this.selectedFields = fields;
                 for (const fieldName of fields) {
                     if (allFields[fieldName]) {
                         const field = allFields[fieldName];
@@ -11081,6 +11173,18 @@ var Katrid;
                 }
                 this.datasource.setFields(fields);
                 this.refreshTemplate(this.createListTemplate(fields));
+            }
+            resetSelectedFields() {
+                if (!this.selectedFields)
+                    return;
+                this.selectedFields = null;
+                for (const name of Object.keys(this.fields))
+                    if (!this._originalFieldNames.includes(name)) {
+                        delete this.fields[name];
+                        delete this.model.fields[name];
+                    }
+                this.datasource.setFields(this._originalFieldNames);
+                this.refreshTemplate(this._originalHtml);
             }
             createListTemplate(fields) {
                 if (this._originalHtml == null)
@@ -12549,6 +12653,32 @@ var Katrid;
                     }
                 }
                 Search.FacetView = FacetView;
+                class UserFilterFacet extends FacetView {
+                    constructor(filter, onRemove) {
+                        super(filter);
+                        this.filter = filter;
+                        this.onRemove = onRemove;
+                        this.values = [filter.name];
+                    }
+                    clear() {
+                        super.clear();
+                        const onRemove = this.onRemove;
+                        this.onRemove = null;
+                        onRemove?.();
+                    }
+                    get caption() {
+                        return '<span class="fa fa-star"></span>';
+                    }
+                    get templateValue() {
+                        const span = document.createElement('span');
+                        span.textContent = this.filter.name;
+                        return span.innerHTML;
+                    }
+                    getParamValues() {
+                        return [];
+                    }
+                }
+                Search.UserFilterFacet = UserFilterFacet;
             })(Search = Views.Search || (Views.Search = {}));
         })(Views = Forms.Views || (Forms.Views = {}));
     })(Forms = Katrid.Forms || (Katrid.Forms = {}));

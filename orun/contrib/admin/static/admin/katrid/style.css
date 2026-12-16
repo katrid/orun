@@ -13756,11 +13756,6 @@ h3.popover-title, .popover-title.h3 {
   flex: 0;
   border-bottom: 1px solid #e9ecef;
 }
-.katrid-app dialog.dialog .dialog-footer {
-  margin-top: 10px;
-  text-align: right;
-  flex: 0;
-}
 .katrid-app dialog.dialog.dialog-lg {
   width: 800px;
 }
@@ -13768,13 +13763,6 @@ h3.popover-title, .popover-title.h3 {
 dialog.dialog {
   border-radius: 0.375rem;
   border: 1px solid var(--bs-border-color-translucent);
-}
-dialog.dialog .dialog-footer {
-  border-top: 1px solid #e9ecef;
-  padding: 12px 0 0 0;
-}
-dialog.dialog .dialog-footer .btn {
-  margin-left: 8px;
 }
 
 .badge-primary {
