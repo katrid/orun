@@ -398,3 +398,6 @@ msgstr "Salvar como padrão"
 
 msgid "Save as default for all users"
 msgstr "Salvar como padrão para todos os usuários"
+
+msgid "Select Fields"
+msgstr "Selecionar Campos"
