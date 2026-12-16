@@ -363,7 +363,7 @@ class Filter(models.Model):
         return [
             {
                 'name': f.name,
-                'is_default': f.is_default,
+                'is_default': f.is_default or f.is_default_for_all,
                 'filter': f.content,
             }
             for f in cls.objects.filter(
