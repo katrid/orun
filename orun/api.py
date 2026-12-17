@@ -84,8 +84,8 @@ def subaction(name: str):
     #     return decorator
     # return make_subaction(name_or_fn, _callable_name(name_or_fn))
     def decorator(fn):
-        return fn
         fn.__subaction__ = name
+        return fn
     return decorator
 
 
