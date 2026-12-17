@@ -2896,10 +2896,24 @@ declare namespace Katrid.UI {
     export class InputAutoComplete extends BaseAutoComplete {
         protected _create(el: HTMLElement): void;
     }
+    export class SelectAutocomplete extends Katrid.WebComponent {
+        private autocomplete;
+        private requestedValue;
+        private readonly optionsObserver;
+        connectedCallback(): void;
+        disconnectedCallback(): void;
+        protected create(): void;
+        get value(): string;
+        set value(value: string);
+        private refreshOptions;
+    }
     export {};
 }
 declare namespace katrid.ui {
     let InputAutoComplete: typeof Katrid.UI.InputAutoComplete;
+}
+interface HTMLElementTagNameMap {
+    'select-autocomplete': Katrid.UI.SelectAutocomplete;
 }
 declare namespace Katrid.Forms.Controls {
     class InputForeignKeyElement extends Katrid.UI.BaseAutoComplete {
@@ -3713,6 +3727,8 @@ declare namespace Katrid.UI {
         private _rootItem;
         private _timeout;
         private _menuClicked;
+        private readonly narrow;
+        private readonly appMenuTriggers;
         app: Katrid.Core.WebApplication;
         protected inputSearch: HTMLInputElement;
         protected autocomplete: AppGlobalSearch;

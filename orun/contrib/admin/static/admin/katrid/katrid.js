@@ -62,6 +62,7 @@ var Katrid;
         config.components = Katrid.componentsRegistry;
         config.directives = Katrid.directivesRegistry;
         let app = Vue.createApp(config);
+        app.config.compilerOptions.isCustomElement = tag => tag === 'select-autocomplete';
         app.config.globalProperties.$filters = Katrid.filtersRegistry;
         return app;
     }
@@ -10456,8 +10457,8 @@ var Katrid;
                         else if (this.currentIndex < 0)
                             this.currentIndex = this.availableItems.length - 2;
                     },
-                    fieldChange(cond) {
-                        let field = cond.fieldName;
+                    fieldChange(cond, field) {
+                        cond.fieldName = field;
                         if (field) {
                             cond.$field = me.fields[field];
                             cond.conditions = me.getFieldConditions(cond.$field);
@@ -10576,10 +10577,10 @@ var Katrid;
             </div>
             <div v-else class="margin-top-8"></div>
             <div class="form-group">
-              <select class="form-select" v-model="cond.fieldName" v-on:change="fieldChange(cond)">
-                <option></option>
-                <option v-once v-for="field in fieldList" :value="field.name">{{ field.caption }}</option>
-              </select>
+              <select-autocomplete :value.prop="cond.fieldName" v-on:change="fieldChange(cond, $event.target.value)">
+                <option value=""></option>
+                <option v-for="field in fieldList" :key="field.name" :value="field.name">{{ field.caption }}</option>
+              </select-autocomplete>
             </div>
             <div class="form-group" v-if="cond.fieldName">
             <select class="form-select" v-model="cond.condition" v-on:change="conditionChange(cond)">
@@ -12427,10 +12428,10 @@ var Katrid;
           </div>
           <div class="col-12">
             <div class="form-group">
-              <select class="form-control" v-model="fieldName" v-on:change="fieldChange(fieldName)">
+              <select-autocomplete :value.prop="fieldName" v-on:change="fieldChange($event.target.value)">
                 <option value=""></option>
                 <option v-for="field in fieldList" :value="field.name">{{field.caption}}</option>
-              </select>
+              </select-autocomplete>
             </div>
             <div class="form-group">
               <select class="form-control" v-model="conditionName" v-if="field" v-on:change="condition=conditions[conditionName]">
@@ -12457,8 +12458,7 @@ var Katrid;
 
       </div>
     </div>`;
-                        new Vue({
-                            el: container,
+                        Katrid.createVm({
                             methods: {
                                 applyFilter: function () {
                                     if (this.value)
@@ -12477,11 +12477,12 @@ var Katrid;
                                     this.value = null;
                                 },
                                 fieldChange: function (name) {
+                                    this.fieldName = name;
                                     this.condition = { input: false };
                                     this.conditionName = '';
                                     this.conditions = {};
                                     this.field = searchView.fields[name];
-                                    this.conditionList = this.field.getFilterConditions();
+                                    this.conditionList = this.field ? this.field.getFilterConditions() : [];
                                     for (let cond of this.conditionList) {
                                         if (cond.input === undefined)
                                             cond.input = 'input';
@@ -12510,7 +12511,7 @@ var Katrid;
                                     expanded: false,
                                 };
                             }
-                        });
+                        }).mount(container);
                     }
                 }
                 Search.CustomFilterHelper = CustomFilterHelper;
@@ -12539,10 +12540,10 @@ var Katrid;
           <div v-if="expanded" v-on:click.stop.prevent="">
             <div class="col-12">
               <div class="form-group">
-                <select class="form-control" v-model="fieldName" v-change="fieldChange(fields[fieldName])">
+                <select-autocomplete :value.prop="fieldName" v-on:change="fieldName = $event.target.value">
                   <option value=""></option>
                   <option v-for="field in fieldList" :value="field.name">{{field.caption}}</option>
-                </select>
+                </select-autocomplete>
               </div>
               <div class="form-group">
                 <button class="btn btn-primary" type="button" v-on:click="addCustomGroup(fields[fieldName]);fieldName='';">
@@ -14308,7 +14309,7 @@ var Katrid;
                 return this.autocomplete ? this.autocomplete.value ?? '' : this.requestedValue ?? '';
             }
             set value(value) {
-                this.requestedValue = String(value);
+                this.requestedValue = value == null ? '' : String(value);
                 if (this.autocomplete)
                     this.refreshOptions();
             }
