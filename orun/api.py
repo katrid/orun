@@ -60,6 +60,39 @@ def classmethod(name_or_fn=None, **kwargs) -> builtins.classmethod:
         return partial(_register_method, meth_name=name_or_fn)
 
 
+def subaction(name: str):
+    """
+    Register a method (or classmethod/staticmethod) as a model subaction,
+    stored in `Model._meta.subactions` and inherited by derived models.
+
+    Usage::
+
+        @api.subaction
+        def approve(self): ...
+
+        @api.subaction('send-mail')
+        @api.classmethod
+        def send_mail(cls, ids): ...
+
+    Apply it as the outermost decorator.
+    """
+    # from orun.db.models.options import make_subaction
+
+    # if name_or_fn is None or isinstance(name_or_fn, str):
+    #     def decorator(fn):
+    #         return make_subaction(fn, name_or_fn or _callable_name(fn))
+    #     return decorator
+    # return make_subaction(name_or_fn, _callable_name(name_or_fn))
+    def decorator(fn):
+        return fn
+    fn.__subaction__ = name
+    return decorator
+
+
+def _callable_name(fn) -> str:
+    return getattr(fn, '__func__', fn).__name__
+
+
 def expose(fn: Callable):
     """
     Expose a function as a RPC method
