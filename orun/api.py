@@ -61,32 +61,23 @@ def classmethod(name_or_fn=None, **kwargs) -> builtins.classmethod:
 
 
 def subaction(name: str):
+    """Attach the visual label to an action without changing its RPC binding.
+
+    Apply as the outermost decorator, above @api.method or @api.classmethod.
     """
-    Register a method (or classmethod/staticmethod) as a model subaction,
-    stored in `Model._meta.subactions` and inherited by derived models.
-
-    Usage::
-
-        @api.subaction
-        def approve(self): ...
-
-        @api.subaction('send-mail')
-        @api.classmethod
-        def send_mail(cls, ids): ...
-
-    Apply it as the outermost decorator.
-    """
-    # from orun.db.models.options import make_subaction
-
-    # if name_or_fn is None or isinstance(name_or_fn, str):
-    #     def decorator(fn):
-    #         return make_subaction(fn, name_or_fn or _callable_name(fn))
-    #     return decorator
-    # return make_subaction(name_or_fn, _callable_name(name_or_fn))
     def decorator(fn):
+        target = getattr(fn, '__func__', fn)
+        target.__subaction__ = name
+        if target is not fn:
+            fn.__subaction__ = name
         return fn
-    fn.__subaction__ = name
-    return decorator
+
+    if isinstance(name, str):
+        return decorator
+    # Bare @api.subaction uses the method name as its label.
+    fn = name
+    name = _callable_name(fn)
+    return decorator(fn)
 
 
 def _callable_name(fn) -> str:
