@@ -347,7 +347,7 @@ class ParserTests(TestCase):
             ('(@event) (let x 1)', 'decorators cannot be applied'),
             ('(@event) (model m)', 'decorators cannot be applied'),
             ('(@event)', 'not followed'),
-            ('(field x: int)', 'only valid inside a type or model'),
+            ('(field x: int)', 'only valid inside a model body'),
             ('(property x: int)', 'only valid inside a type or model'),
             ('(type T (field x: int))', 'not a valid member'),
             ('(type T (property x: int 1 2))', 'single initializer'),
@@ -406,7 +406,149 @@ class RegistryTests(TestCase):
         base = p.core_registry()
         copy = base.copy()
         copy.register('menu', lambda *args: None)
+        copy.allow('type', 'menu')
         self.assertNotIn('menu', base)
+        self.assertNotIn('menu', base.members('type'))
+
+
+class ExtensionTests(TestCase):
+    SAMPLE = 'test_orbital.sample_extension'
+    MENU = ('(menu sales "Sales"\n'
+            '    (let sequence 10)\n'
+            '    (@visible)\n'
+            '    (item orders "Orders" :action #sale-order))')
+
+    def registry(self, *extensions):
+        return p.default_registry(extensions)
+
+    def test_default_extensions(self):
+        self.assertEqual(p.default_registry().extensions, ('core', 'orbe'))
+        self.assertEqual(p.core_registry().extensions, ('core',))
+        self.assertEqual(p.core_registry().get('let').owner, 'core')
+        self.assertEqual(p.default_registry().get('model').owner, 'orbe')
+
+    def test_core_bodies(self):
+        registry = p.default_registry()
+        self.assertEqual(registry.members('type'), {'let', 'property', 'fn', 'static', 'async'})
+        self.assertEqual(registry.members('model'), {'let', 'property', 'fn', 'static', 'async', 'field'})
+        self.assertEqual(registry.bodies_of('property'), ['type', 'model'])
+
+    def test_install_by_module_path(self):
+        from test_orbital import sample_extension
+        registry = self.registry(self.SAMPLE)
+        self.assertEqual(registry.extensions[-1], self.SAMPLE)
+        menu = p.parse(self.MENU, registry=registry).body[0]
+        self.assertIsInstance(menu, sample_extension.Menu)
+        let, item = menu.members
+        self.assertIsInstance(let, p.Let)  # core form allowed in the extension's body
+        self.assertEqual((item.name, item.kwargs[0].name), ('orders', 'action'))
+        self.assertEqual(item.decorators[0].name, 'visible')
+
+    def test_extension_forms_are_unknown_without_installing(self):
+        node = p.parse('(menu sales "Sales")').body[0]
+        self.assertIsInstance(node, p.Call)
+
+    def test_member_rules(self):
+        registry = self.registry(self.SAMPLE)
+        cases = [
+            ('(item orders "Orders")', "'item' is only valid inside a menu body"),
+            ('(f (item orders "Orders"))', 'only valid inside a menu body, not as an expression'),
+            ('(menu sales "Sales" (field x: int))', "'field' is not a valid member of a menu body"),
+            ('(model m (item orders "Orders"))', "'item' is not a valid member of a model body"),
+        ]
+        for source, fragment in cases:
+            with self.subTest(source=source):
+                with self.assertRaises(p.OrbitalSyntaxError) as cm:
+                    p.parse(source, registry=registry)
+                self.assertIn(fragment, str(cm.exception))
+
+    def test_requirements_are_installed_first(self):
+        registry = self.registry('test_orbital.dependent_extension')
+        self.assertEqual(registry.extensions[-2:], (self.SAMPLE, 'test_orbital.dependent_extension'))
+        menu = p.parse('(menu sales "Sales" (separator) (item a "A"))', registry=registry).body[0]
+        self.assertEqual(menu.members[0].value, '---')
+
+    def test_missing_requirement(self):
+        extension = p.Extension('needs-missing', requires=['no_such_orbital_extension'])
+        extension.form('thing')(lambda *args: None)
+        registry = p.core_registry()
+        with self.assertRaisesRegex(ValueError, "requires 'no_such_orbital_extension'"):
+            registry.install(extension)
+        self.assertNotIn('thing', registry)
+        self.assertEqual(registry.extensions, ('core',))
+
+    def test_conflicts_are_reported_with_owner(self):
+        clash_core = p.Extension('clash-core')
+        clash_core.form('let')(lambda *args: None)
+        with self.assertRaisesRegex(ValueError, "core form 'let' is already registered by the core language"):
+            p.core_registry().install(clash_core)
+
+        clash_ext = p.Extension('clash-ext')
+        clash_ext.form('item')(lambda *args: None)
+        with self.assertRaisesRegex(ValueError, f"'item' is already registered by extension '{self.SAMPLE}'"):
+            self.registry(self.SAMPLE).install(clash_ext)
+
+        clash_body = p.Extension('clash-body')
+        clash_body.body('model')
+        with self.assertRaisesRegex(ValueError, "body 'model' is already defined by extension 'orbe'"):
+            p.default_registry().install(clash_body)
+
+    def test_install_is_atomic(self):
+        extension = p.Extension('half')
+        extension.body('half-body')
+        extension.form('fresh')(lambda *args: None)
+        extension.form('let')(lambda *args: None)  # conflicts after two successful steps
+        registry = p.core_registry()
+        with self.assertRaises(ValueError):
+            registry.install(extension)
+        self.assertNotIn('fresh', registry)
+        self.assertFalse(registry.has_body('half-body'))
+        self.assertNotIn('half', registry.extensions)
+
+    def test_install_twice(self):
+        from test_orbital import sample_extension
+        registry = self.registry(self.SAMPLE)
+        registry.install(sample_extension.extension)  # same object: no-op
+        registry.install(self.SAMPLE)
+        self.assertEqual(registry.extensions.count(self.SAMPLE), 1)
+        impostor = p.Extension(self.SAMPLE)
+        with self.assertRaisesRegex(ValueError, 'a different extension'):
+            registry.install(impostor)
+
+    def test_body_inheritance_is_live(self):
+        # A member allowed in 'type' after 'model' was defined is allowed in models too.
+        extension = p.Extension('late-member', requires=['orbe'])
+        extension.form('note', kind=p.FormKind.MEMBER, bodies=['type'])(
+            lambda parser, form, ctx, decorators: p.Literal('string', 'note', '"note"'))
+        registry = p.default_registry([extension])
+        self.assertIn('note', registry.members('model'))
+        model = p.parse('(model m (note))', registry=registry).body[0]
+        self.assertEqual(model.members[0].value, 'note')
+
+    def test_invalid_steps(self):
+        unknown_body = p.Extension('unknown-body')
+        unknown_body.form('x', kind=p.FormKind.MEMBER, bodies=['nowhere'])(lambda *args: None)
+        with self.assertRaisesRegex(ValueError, "unknown body 'nowhere'"):
+            p.core_registry().install(unknown_body)
+
+        unknown_form = p.Extension('unknown-form')
+        unknown_form.allow('type', 'nothing')
+        with self.assertRaisesRegex(ValueError, "unknown form 'nothing'"):
+            p.core_registry().install(unknown_form)
+
+        unknown_parent = p.Extension('unknown-parent')
+        unknown_parent.body('child', extends=['missing'])
+        with self.assertRaisesRegex(ValueError, "unknown body 'missing'"):
+            p.core_registry().install(unknown_parent)
+
+    def test_module_without_extension(self):
+        with self.assertRaisesRegex(TypeError, "does not define an Orbital extension"):
+            p.load_extension('test_orbital')
+
+    def test_extension_heads(self):
+        from test_orbital import sample_extension
+        self.assertEqual(sample_extension.extension.heads, ('menu', 'item'))
+        self.assertEqual(p.orbe_extension.heads, ('model', 'extend', 'field', 'join'))
 
 
 # ---------------------------------------------------------------------------

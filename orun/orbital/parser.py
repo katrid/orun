@@ -8,12 +8,13 @@ stages the specification separates:
 2. :func:`read` -- the generic reader (section 4). It produces balanced
    S-expressions (:class:`SList` / :class:`Atom`) with source spans and knows
    nothing about the meaning of any form.
-3. :func:`parse` -- the semantic grammar of the recognized core forms
-   (sections 5-14) plus the Orbe ORM forms ``model``, ``extend`` and the
-   ``join`` query (sections 15-16). Forms are dispatched through a
-   :class:`FormRegistry`, so modules can register new heads without changing
-   this file. Registering a head that already exists is an error: a module may
-   not silently override a core form.
+3. :func:`parse` -- the semantic grammar of the recognized forms. Forms and
+   declaration bodies are dispatched through a :class:`FormRegistry` and
+   added by installing an :class:`Extension` (``docs/orbital/extensions.md``).
+   The core language (sections 5-14) is the ``core`` extension; the Orbe ORM
+   forms ``model``, ``extend``, ``field`` and ``join`` (sections 15-16) are the
+   ``orbe`` extension. Registering a head or body that already exists is an
+   error: an extension may not silently override a core form.
 
 The parser checks structure only (form shapes, parameter rules, property
 accessors, ``return``/``await`` placement, duplicate parameter and keyword
@@ -23,6 +24,7 @@ to the compiler (section 17).
 from __future__ import annotations
 
 import ast
+import importlib
 import json
 import keyword
 import re
@@ -43,7 +45,8 @@ __all__ = [
     'Function', 'Accessor', 'Property', 'TypeDefinition', 'Field', 'ModelDefinition',
     'ModelExtension', 'QuerySource', 'JoinClause', 'Ordering', 'Query',
     # semantic parser
-    'Context', 'FormKind', 'FormRegistry', 'Parser', 'core_registry', 'default_registry', 'parse',
+    'Context', 'FormKind', 'FormRegistry', 'Extension', 'CORE', 'Parser', 'load_extension',
+    'core_extension', 'orbe_extension', 'DEFAULT_EXTENSIONS', 'core_registry', 'default_registry', 'parse',
     # python backend
     'OrbitalCompileError', 'compile_expression', 'python_name', 'BUILTIN_FUNCTIONS', 'RUNTIME_HELPERS',
     'builtin_python_name',
@@ -580,9 +583,9 @@ Expression = Node  # any expression node (Literal, Path, Call, Let, ...)
 # ---------------------------------------------------------------------------
 
 class FormKind:
-    EXPRESSION = 'expression'  # valid wherever an expression is
-    DECLARATION = 'declaration'  # valid at program level (and as a member if listed)
-    MEMBER = 'member'  # valid only inside type/model bodies
+    EXPRESSION = 'expression'  # valid wherever an expression is (and in bodies that allow it)
+    DECLARATION = 'declaration'  # valid at program level (and in bodies that allow it)
+    MEMBER = 'member'  # valid only inside the bodies that allow it
 
 
 @dataclass(frozen=True, slots=True)
@@ -594,35 +597,70 @@ class Context:
 
 FormHandler = Callable[['Parser', SList, Context, tuple[Decorator, ...]], Node]
 
+#: Name of the extension that provides the core language forms.
+CORE = 'core'
+
 
 @dataclass(frozen=True, slots=True)
 class _FormEntry:
+    head: str
     handler: FormHandler
     kind: str
     decoratable: bool
-    core: bool
+    owner: str  # name of the extension that registered the form
+
+    @property
+    def core(self) -> bool:
+        return self.owner == CORE
+
+
+@dataclass(slots=True)
+class _Body:
+    """A declaration body (``type``, ``model``, ...) and the member forms it allows."""
+    name: str
+    extends: tuple[str, ...]  # bodies whose members are also allowed here
+    heads: set[str]
+    owner: str
+
+
+def _describe_owner(owner: str) -> str:
+    return 'the core language' if owner == CORE else f'extension {owner!r}'
 
 
 class FormRegistry:
     """
-    Maps a form head (a simple symbol or an operator) to its semantic handler.
+    Maps a form head (a simple symbol or an operator) to its semantic handler,
+    and declaration bodies (``type``, ``model``, ...) to the member forms they allow.
 
     A handler receives ``(parser, form, context, decorators)`` and returns a node.
-    Heads cannot be registered twice: extensions must not override core forms.
+    Forms and bodies are added by installing an :class:`Extension`. Nothing can
+    be registered twice: an extension cannot override a core form or another
+    extension's form.
     """
 
     def __init__(self):
         self._entries: dict[str, _FormEntry] = {}
+        self._bodies: dict[str, _Body] = {}
+        self._extensions: dict[str, 'Extension'] = {}
+
+    # -- forms ----------------------------------------------------------------
 
     def register(self, head: str, handler: FormHandler, *, kind: str = FormKind.EXPRESSION,
-                 decoratable: bool = False, core: bool = False):
+                 decoratable: bool = False, bodies: Iterable[str] = (), owner: str = '<unnamed>'):
+        """Register one form. Prefer :meth:`install` with an :class:`Extension`."""
         if kind not in (FormKind.EXPRESSION, FormKind.DECLARATION, FormKind.MEMBER):
             raise ValueError(f'unknown form kind {kind!r}')
         existing = self._entries.get(head)
         if existing is not None:
             origin = 'core form' if existing.core else 'form'
-            raise ValueError(f'{origin} {head!r} is already registered and cannot be overridden')
-        self._entries[head] = _FormEntry(handler, kind, decoratable, core)
+            raise ValueError(f'{origin} {head!r} is already registered by {_describe_owner(existing.owner)} '
+                             f'and cannot be overridden')
+        bodies = tuple(bodies)
+        for body in bodies:
+            self._body(body)
+        self._entries[head] = _FormEntry(head, handler, kind, decoratable, owner)
+        for body in bodies:
+            self._bodies[body].heads.add(head)
 
     def get(self, head: str) -> Optional[_FormEntry]:
         return self._entries.get(head)
@@ -630,10 +668,171 @@ class FormRegistry:
     def __contains__(self, head: str) -> bool:
         return head in self._entries
 
+    # -- bodies ---------------------------------------------------------------
+
+    def define_body(self, name: str, *, extends: Iterable[str] = (), owner: str = '<unnamed>'):
+        """
+        Define a declaration body. Members allowed in each body listed in
+        ``extends`` are allowed here too, including ones added later.
+        """
+        if name in self._bodies:
+            raise ValueError(f'body {name!r} is already defined by {_describe_owner(self._bodies[name].owner)}')
+        extends = tuple(extends)
+        for parent in extends:
+            self._body(parent)
+        self._bodies[name] = _Body(name, extends, set(), owner)
+
+    def allow(self, body: str, *heads: str):
+        """Allow already registered forms as members of ``body``."""
+        target = self._body(body)
+        for head in heads:
+            if head not in self._entries:
+                raise ValueError(f'cannot allow unknown form {head!r} in body {body!r}')
+        target.heads.update(heads)
+
+    def members(self, body: str) -> frozenset[str]:
+        """Heads allowed in ``body``, including those inherited through ``extends``."""
+        found = self._body(body)
+        heads = set(found.heads)
+        for parent in found.extends:
+            heads |= self.members(parent)
+        return frozenset(heads)
+
+    def bodies_of(self, head: str) -> list[str]:
+        """Bodies in which ``head`` is allowed, in definition order."""
+        return [name for name in self._bodies if head in self.members(name)]
+
+    def has_body(self, name: str) -> bool:
+        return name in self._bodies
+
+    def _body(self, name: str) -> _Body:
+        try:
+            return self._bodies[name]
+        except KeyError:
+            raise ValueError(f'unknown body {name!r}') from None
+
+    # -- extensions -----------------------------------------------------------
+
+    def install(self, extension: Union['Extension', str]) -> 'FormRegistry':
+        """
+        Install an :class:`Extension`, or the extension of the module at a
+        dotted path (``'orun.orbital.models'``). Its requirements are installed
+        first. Installation is all-or-nothing: on a conflict the registry is
+        left unchanged. Installing the same extension again does nothing.
+        """
+        if isinstance(extension, str):
+            extension = load_extension(extension)
+        installed = self._extensions.get(extension.name)
+        if installed is extension:
+            return self
+        if installed is not None:
+            raise ValueError(f'a different extension named {extension.name!r} is already installed')
+        staged = self.copy()
+        for requirement in extension.requires:
+            if requirement not in staged._extensions:
+                try:
+                    required = load_extension(requirement)
+                except ModuleNotFoundError as e:
+                    if e.name is None or not requirement.startswith(e.name):
+                        raise
+                    raise ValueError(f'extension {extension.name!r} requires {requirement!r}, '
+                                     f'which is not installed and cannot be imported') from None
+                staged.install(required)
+        extension.apply(staged)
+        staged._extensions[extension.name] = extension
+        self._entries, self._bodies, self._extensions = staged._entries, staged._bodies, staged._extensions
+        return self
+
+    @property
+    def extensions(self) -> tuple[str, ...]:
+        """Names of the installed extensions, in installation order."""
+        return tuple(self._extensions)
+
     def copy(self) -> 'FormRegistry':
         new = FormRegistry()
         new._entries = dict(self._entries)
+        new._bodies = {name: _Body(b.name, b.extends, set(b.heads), b.owner) for name, b in self._bodies.items()}
+        new._extensions = dict(self._extensions)
         return new
+
+
+class Extension:
+    """
+    A named set of Orbital forms and bodies, installed into a
+    :class:`FormRegistry` as one unit.
+
+    An extension module defines a module-level ``extension``::
+
+        from orun.orbital.parser import Extension, FormKind
+
+        extension = Extension('acme.menus', requires=['orun.orbital.models'])
+        extension.body('menu')
+
+        @extension.form('menu', kind=FormKind.DECLARATION)
+        def menu(parser, form, ctx, decorators):
+            ...
+            members = parser.parse_members(form.items[2:], 'menu')
+
+        @extension.form('item', kind=FormKind.MEMBER, bodies=['menu'])
+        def item(parser, form, ctx, decorators):
+            ...
+
+    Steps are applied in declaration order, so define a body before forms
+    that are members of it. ``requires`` lists extensions (by name, which for
+    importable extensions is their module path) that must be installed first.
+    """
+
+    def __init__(self, name: str, *, requires: Iterable[str] = ()):
+        self.name = name
+        self.requires = tuple(requires)
+        self._steps: list[tuple] = []
+
+    def body(self, name: str, *, extends: Iterable[str] = ()) -> str:
+        """Declare a body whose members are parsed with :meth:`Parser.parse_members`."""
+        self._steps.append(('body', name, tuple(extends)))
+        return name
+
+    def allow(self, body: str, *heads: str):
+        """Allow existing forms (core or from a required extension) in ``body``."""
+        self._steps.append(('allow', body, heads))
+
+    def form(self, head: str, *, kind: str = FormKind.EXPRESSION, decoratable: bool = False,
+             bodies: Iterable[str] = ()):
+        """Decorator registering ``handler`` for the form ``(head ...)``."""
+        def decorator(handler: FormHandler) -> FormHandler:
+            self._steps.append(('form', head, handler, kind, decoratable, tuple(bodies)))
+            return handler
+        return decorator
+
+    @property
+    def heads(self) -> tuple[str, ...]:
+        """Form heads this extension registers."""
+        return tuple(step[1] for step in self._steps if step[0] == 'form')
+
+    def apply(self, registry: FormRegistry):
+        """Add this extension's bodies and forms to ``registry`` (use :meth:`FormRegistry.install`)."""
+        for step in self._steps:
+            if step[0] == 'body':
+                registry.define_body(step[1], extends=step[2], owner=self.name)
+            elif step[0] == 'allow':
+                registry.allow(step[1], *step[2])
+            else:
+                _, head, handler, kind, decoratable, bodies = step
+                registry.register(head, handler, kind=kind, decoratable=decoratable, bodies=bodies,
+                                  owner=self.name)
+
+    def __repr__(self):
+        return f'<Extension {self.name!r}>'
+
+
+def load_extension(path: str) -> Extension:
+    """Import the module at ``path`` and return its module-level ``extension``."""
+    module = importlib.import_module(path)
+    extension = getattr(module, 'extension', None)
+    if not isinstance(extension, Extension):
+        raise TypeError(f"module {path!r} does not define an Orbital extension "
+                        f"(expected a module-level 'extension' of type Extension)")
+    return extension
 
 
 # ---------------------------------------------------------------------------
@@ -661,10 +860,6 @@ def _is_decorator_form(node: SExpr) -> bool:
     return isinstance(node, SList) and bool(node.items) and _is_kind(node.items[0], TokenKind.DECORATOR)
 
 
-_TYPE_MEMBERS = frozenset({'let', 'property', 'fn', 'static', 'async'})
-_MODEL_MEMBERS = _TYPE_MEMBERS | {'field'}
-
-
 class Parser:
     """Turns reader output into the semantic AST using a :class:`FormRegistry`."""
 
@@ -675,16 +870,18 @@ class Parser:
 
     def parse(self, source: str, filename: str = '<orbital>') -> Program:
         nodes = read(source, filename)
-        body = self.parse_sequence(nodes, Context(), allowed=None)
+        body = self.parse_sequence(nodes, Context(), body=None)
         span = nodes[0].span.merge(nodes[-1].span) if nodes else None
         return Program(tuple(body), span=span)
 
-    def parse_sequence(self, nodes: Sequence[SExpr], ctx: Context,
-                       allowed: Optional[frozenset[str]]) -> list[Node]:
+    def parse_members(self, nodes: Sequence[SExpr], body: str) -> list[Node]:
+        """Parse the members of a declaration body registered as ``body`` (for form handlers)."""
+        return self.parse_sequence(nodes, Context(), body=body)
+
+    def parse_sequence(self, nodes: Sequence[SExpr], ctx: Context, body: Optional[str] = None) -> list[Node]:
         """
-        Parse a program body (``allowed is None``) or a type/model body
-        (``allowed`` lists the permitted member heads), attaching decorators to
-        the declaration that follows them.
+        Parse a program (``body is None``) or the members of a declaration body,
+        attaching decorators to the declaration that follows them.
         """
         result: list[Node] = []
         decorators: list[Decorator] = []
@@ -692,25 +889,30 @@ class Parser:
             if _is_decorator_form(node):
                 decorators.append(self.parse_decorator(node, ctx))
                 continue
-            result.append(self.parse_item(node, ctx, allowed, tuple(decorators)))
+            result.append(self.parse_item(node, ctx, body, tuple(decorators)))
             decorators = []
         if decorators:
             raise OrbitalSyntaxError('decorator is not followed by a declaration', decorators[-1].span)
         return result
 
-    def parse_item(self, node: SExpr, ctx: Context, allowed: Optional[frozenset[str]],
+    def member_only_error(self, head: str, node: SExpr, suffix: str = '') -> OrbitalSyntaxError:
+        bodies = self.registry.bodies_of(head)
+        where = f"a {' or '.join(bodies)} body" if bodies else 'a declaration body'
+        return OrbitalSyntaxError(f"'{head}' is only valid inside {where}{suffix}", node.span)
+
+    def parse_item(self, node: SExpr, ctx: Context, body: Optional[str],
                    decorators: tuple[Decorator, ...]) -> Node:
         head = _head_text(node)
         entry = self.registry.get(head) if head is not None else None
-        if allowed is not None:
-            # type / model body
+        if body is not None:
+            allowed = self.registry.members(body)
             if head not in allowed or entry is None:
                 what = f"'{head}'" if head else node.describe()
                 raise OrbitalSyntaxError(
-                    f'{what} is not a valid member here; expected one of: {", ".join(sorted(allowed))}',
+                    f'{what} is not a valid member of a {body} body; expected one of: {", ".join(sorted(allowed))}',
                     node.span)
         elif entry is not None and entry.kind == FormKind.MEMBER:
-            raise OrbitalSyntaxError(f"'{head}' is only valid inside a type or model body", node.span)
+            raise self.member_only_error(head, node)
         if decorators and (entry is None or not entry.decoratable):
             target = f"'{head}'" if head else node.describe()
             raise OrbitalSyntaxError(f'decorators cannot be applied to {target}', node.span)
@@ -730,9 +932,10 @@ class Parser:
         head = _head_text(node)
         entry = self.registry.get(head) if head is not None else None
         if entry is not None:
+            if entry.kind == FormKind.MEMBER:
+                raise self.member_only_error(head, node, ', not as an expression')
             if entry.kind != FormKind.EXPRESSION:
-                where = 'inside a type or model body' if entry.kind == FormKind.MEMBER else 'as a declaration'
-                raise OrbitalSyntaxError(f"'{head}' is only valid {where}, not as an expression", node.span)
+                raise OrbitalSyntaxError(f"'{head}' is only valid as a declaration, not as an expression", node.span)
             return entry.handler(self, node, ctx, ())
         return self.parse_call(node, ctx)
 
@@ -1018,7 +1221,7 @@ def _function(p: Parser, form: SList, ctx: Context, decorators) -> Function:
 def _type_definition(p: Parser, form: SList, ctx: Context, decorators) -> TypeDefinition:
     """``"(" "type" identifier { type-member } ")"``"""
     name = p.expect_identifier(form.items[1] if len(form.items) > 1 else None, form, 'type name')
-    members = p.parse_sequence(form.items[2:], Context(), _TYPE_MEMBERS)
+    members = p.parse_members(form.items[2:], 'type')
     return TypeDefinition(name, tuple(members), decorators, span=form.span)
 
 
@@ -1064,18 +1267,24 @@ def _property(p: Parser, form: SList, ctx: Context, decorators) -> Property:
                     span=form.span)
 
 
+#: The core language (sections 5-14), installed like any other extension.
+core_extension = Extension(CORE)
+core_extension.body('type')
+for _head, _handler in (('let', _let), ('set', _set), ('if', _if), ('return', _return),
+                        ('await', _await), ('=>', _lambda), ('while', _while), ('for', _for),
+                        ('collect', _collect)):
+    core_extension.form(_head)(_handler)
+core_extension.allow('type', 'let')
+for _head in ('fn', 'static', 'async'):
+    core_extension.form(_head, kind=FormKind.DECLARATION, decoratable=True, bodies=['type'])(_function)
+core_extension.form('type', kind=FormKind.DECLARATION, decoratable=True)(_type_definition)
+core_extension.form('property', kind=FormKind.MEMBER, decoratable=True, bodies=['type'])(_property)
+del _head, _handler
+
+
 def core_registry() -> FormRegistry:
     """Registry with only the core language forms (sections 5-14)."""
-    reg = FormRegistry()
-    for head, handler in (('let', _let), ('set', _set), ('if', _if), ('return', _return),
-                          ('await', _await), ('=>', _lambda), ('while', _while), ('for', _for),
-                          ('collect', _collect)):
-        reg.register(head, handler, kind=FormKind.EXPRESSION, core=True)
-    for head in ('fn', 'static', 'async'):
-        reg.register(head, _function, kind=FormKind.DECLARATION, decoratable=True, core=True)
-    reg.register('type', _type_definition, kind=FormKind.DECLARATION, decoratable=True, core=True)
-    reg.register('property', _property, kind=FormKind.MEMBER, decoratable=True, core=True)
-    return reg
+    return FormRegistry().install(core_extension)
 
 
 # ---------------------------------------------------------------------------
@@ -1097,7 +1306,7 @@ def _field(p: Parser, form: SList, ctx: Context, decorators) -> Field:
 def _model(p: Parser, form: SList, ctx: Context, _decorators) -> ModelDefinition:
     """``"(" "model" identifier { model-member } ")"``"""
     name = p.expect_identifier(form.items[1] if len(form.items) > 1 else None, form, 'model name')
-    members = p.parse_sequence(form.items[2:], Context(), _MODEL_MEMBERS)
+    members = p.parse_members(form.items[2:], 'model')
     return ModelDefinition(name, tuple(members), span=form.span)
 
 
@@ -1108,7 +1317,7 @@ def _extend(p: Parser, form: SList, ctx: Context, _decorators) -> ModelExtension
         raise OrbitalSyntaxError(f"'extend' requires a model reference such as #res-partner, found {found}",
                                  form.span)
     ref = Reference(form.items[1].value, span=form.items[1].span)
-    members = p.parse_sequence(form.items[2:], Context(), _MODEL_MEMBERS)
+    members = p.parse_members(form.items[2:], 'model')
     return ModelExtension(ref, tuple(members), span=form.span)
 
 
@@ -1204,18 +1413,28 @@ def _query(p: Parser, form: SList, ctx: Context, _decorators) -> Query:
                  tuple(orderings), one('limit'), one('offset'), span=form.span)
 
 
-def register_orbe_forms(registry: FormRegistry) -> FormRegistry:
-    """Register the Orbe ORM forms: ``model``, ``extend``, ``field`` and the ``join`` query."""
-    registry.register('model', _model, kind=FormKind.DECLARATION)
-    registry.register('extend', _extend, kind=FormKind.DECLARATION)
-    registry.register('field', _field, kind=FormKind.MEMBER, decoratable=True)
-    registry.register('join', _query, kind=FormKind.EXPRESSION)
+#: The Orbe ORM forms (sections 15-16): ``model``, ``extend``, ``field`` and the ``join`` query.
+#: A model body allows every type member plus ``field``.
+orbe_extension = Extension('orbe', requires=[CORE])
+orbe_extension.body('model', extends=['type'])
+orbe_extension.form('model', kind=FormKind.DECLARATION)(_model)
+orbe_extension.form('extend', kind=FormKind.DECLARATION)(_extend)
+orbe_extension.form('field', kind=FormKind.MEMBER, decoratable=True, bodies=['model'])(_field)
+orbe_extension.form('join')(_query)
+
+#: Extensions installed by :func:`default_registry`: objects or module paths.
+DEFAULT_EXTENSIONS: tuple[Union[Extension, str], ...] = (orbe_extension,)
+
+
+def default_registry(extensions: Iterable[Union[Extension, str]] = ()) -> FormRegistry:
+    """
+    The core language, the :data:`DEFAULT_EXTENSIONS` and any further
+    ``extensions`` (objects or module paths such as ``'acme.orbital.menus'``).
+    """
+    registry = core_registry()
+    for extension in (*DEFAULT_EXTENSIONS, *extensions):
+        registry.install(extension)
     return registry
-
-
-def default_registry() -> FormRegistry:
-    """Core forms plus the Orbe ORM forms."""
-    return register_orbe_forms(core_registry())
 
 
 def parse(source: str, filename: str = '<orbital>', registry: Optional[FormRegistry] = None) -> Program:
