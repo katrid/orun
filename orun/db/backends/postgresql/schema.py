@@ -160,16 +160,14 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             return IndexColumns(table, columns, self.quote_name, col_suffixes=col_suffixes, opclasses=opclasses)
         return super()._index_columns(table, columns, col_suffixes, opclasses)
 
-    def constraint_sql(self, c: metadata.Constraint):
-        sql = f'CONSTRAINT {self.quote_name(c.name)} {c.type} ({', '.join(c.expressions)})'
-        if c.type == 'FOREIGN KEY':
-            sql += ' ' + self.fk_sql(c)
-        if not c.deferrable or c.deferrable == 'NOT VALID':
-            if c.type != 'UNIQUE':
-                sql += ' NOT VALID'
-        else:
-            sql += f' DEFERRABLE INITIALLY {c.deferrable}'
-        return sql
+    def constraint_deferrable_sql(self, c: metadata.Constraint) -> str:
+        mode = self.constraint_deferral(c)
+        if mode:
+            return f' DEFERRABLE INITIALLY {mode}'
+        # non-deferrable constraints are created without validating existing rows
+        if c.type != 'UNIQUE':
+            return ' NOT VALID'
+        return ''
 
     def drop_index(self, table: metadata.Table, ix: metadata.Index):
         self.execute(f'''DROP INDEX IF EXISTS {self.quote_name(ix.name)}''')
