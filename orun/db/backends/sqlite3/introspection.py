@@ -63,6 +63,16 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
             return 'AutoField'
         return field_type
 
+    def table_exists(self, db_table):
+        # SQLite maps Orun schemas to prefixes in a single physical identifier.
+        name = db_table.removeprefix('"').removesuffix('"').replace('""', '"')
+        with self.connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = %s COLLATE NOCASE",
+                [name],
+            )
+            return cursor.fetchone() is not None
+
     def get_table_list(self, cursor):
         """Return a list of table and view names in the current database."""
         # Skip the sqlite_sequence system table used for autoincrement key

@@ -23,14 +23,12 @@ class Command(BaseCommand):
             raise CommandError(f'Model {model_name!r} cannot be created on database {alias!r}.')
 
         connection.prepare_database()
-        with connection.schema_editor() as editor:
-            table_name = meta.db_table.replace('"', '')
-            existing = connection.introspection.table_names()
-            if table_name in existing or editor.table_exists(existing, model):
-                if options['verbosity']:
-                    self.stdout.write(f'Table {meta.db_table} already exists.')
-                return
+        if connection.introspection.table_exists(meta.db_table):
+            if options['verbosity']:
+                self.stdout.write(f'Table {meta.db_table} already exists.')
+            return
 
+        with connection.schema_editor() as editor:
             table = meta.get_metadata(editor)
             editor.create_table(table)
             for index in table.indexes.values():

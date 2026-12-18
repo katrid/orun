@@ -34,6 +34,11 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
         cursor.execute("""select s.name as schema_name from sys.schemas s""")
         return [row[0] for row in cursor.fetchall()]
 
+    def table_exists(self, db_table):
+        with self.connection.cursor() as cursor:
+            cursor.execute("SELECT OBJECT_ID(%s, 'U')", [db_table])
+            return cursor.fetchone()[0] is not None
+
     def get_table_list(self, cursor):
         cursor.execute("""
         SELECT 

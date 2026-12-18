@@ -44,6 +44,15 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
         cursor.execute("""SELECT nspname FROM pg_catalog.pg_namespace;""")
         return [row[0] for row in cursor.fetchall()]
 
+    def table_exists(self, db_table):
+        with self.connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM pg_catalog.pg_class "
+                "WHERE oid = pg_catalog.to_regclass(%s) AND relkind IN ('r', 'p')",
+                [db_table],
+            )
+            return cursor.fetchone() is not None
+
     def get_table_list(self, cursor):
         """Return a list of table and view names in the current database."""
         cursor.execute("""

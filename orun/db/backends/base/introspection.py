@@ -75,6 +75,11 @@ class BaseDatabaseIntrospection:
         """
         pass
 
+    def table_exists(self, db_table):
+        """Check the physical table name used by CREATE TABLE on this connection."""
+        name = self.identifier_converter(db_table.replace('"', ''))
+        return any(self.identifier_converter(table) == name for table in self.table_names())
+
     def get_table_list(self, cursor):
         """
         Return an unsorted list of TableInfo named tuples of all tables and
