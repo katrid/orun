@@ -25,6 +25,7 @@ A module may register new definitions, functions, decorators and types. It must 
 | Notation | Meaning |
 | --- | --- |
 | `"token"` | Literal token |
+| `'token'` | Literal token (used when the token is a double quote) |
 | `a, b` | Sequence |
 | `a \| b` | Alternative |
 | `[ a ]` | Optional |
@@ -41,7 +42,7 @@ name-char       = letter | digit | "_" ;
 identifier      = ( letter | "_" ), { name-char },
                   { "-", name-char, { name-char } } ;
 
-path            = identifier, { ( "." | "->" ), identifier } ;
+path            = identifier, { ".", identifier } ;
 reference       = "#", identifier ;
 decorator-name  = "@", identifier ;
 
@@ -49,7 +50,13 @@ integer         = [ "-" ], digit, { digit } ;
 decimal         = integer, ".", digit, { digit } ;
 boolean         = "true" | "false" ;
 null            = "null" ;
-string          = ? JSON double-quoted string with valid escapes ? ;
+string          = double-quoted | single-quoted ;
+double-quoted   = '"', { string-char | "'" | escape }, '"' ;
+single-quoted   = "'", { string-char | '"' | escape }, "'" ;
+string-char     = ? any character except '"', "'", "\" or a control character ? ;
+escape          = "\", ( '"' | "'" | "\" | "/" | "b" | "f" | "n" | "r" | "t"
+                       | "u", hex-digit, hex-digit, hex-digit, hex-digit ) ;
+hex-digit       = digit | "A" … "F" | "a" … "f" ;
 literal         = string | integer | decimal | boolean | null ;
 
 operator        = "+" | "-" | "*" | "/" | "%" | "=" | "!="
@@ -64,7 +71,9 @@ Lexical rules:
 - Parentheses and colons delimit tokens. Otherwise, separate adjacent tokens with whitespace.
 - Comments start with a semicolon outside a string and extend to the end of the line.
 - Indentation has no grammatical meaning. Four spaces are recommended.
-- Strings use JSON escaping. Numbers retain their textual representation until typed.
+- Strings are delimited by double quotes (`"`) or single quotes (`'`); both kinds are equivalent. Unlike most Lisps, `'` is not a quote operator.
+- Strings use JSON escapes, plus `\'`. Either quote may appear unescaped inside a string delimited by the other, or escaped inside either kind. Control characters, including newlines, must be escaped.
+- Numbers retain their textual representation until typed.
 - Use kebab-case for variables, methods and resource identifiers; PascalCase for ordinary named types.
 - The literals `true`, `false` and `null` are reserved and cannot be used as unqualified declaration names.
 - The `#` and `@` prefixes must be contiguous with their identifier.
@@ -77,11 +86,15 @@ Lexical rules:
 -12
 12.50
 "Cliente"
+'Cliente'
+"it's"
+'say "hi"'
+'it\'s'
 true
 null
 customer-name
 #res-partner
-self->total
+self.total
 Partner.get
 event.next
 ```
@@ -169,7 +182,7 @@ assignment      = "(", "set", path, expression, ")" ;
 ```lisp
 (set quantity (+ quantity 1))
 (set total (* quantity price))
-(set self->state "approved")
+(set self.state "approved")
 ```
 
 `let` introduces a binding; `set` updates an existing assignable target. Assignments must preserve the target type and respect scope, model mutability and authorization. At type or model level, `let` describes a class member.
@@ -340,7 +353,7 @@ lambda          = "(", "=>", [ parameter-list ],
 ```lisp
 (=> (x: int) (* x 2))
 (=> (a: decimal b: decimal) (+ a b))
-(=> self->total)
+(=> self.total)
 ```
 
 Lambdas have no mandatory name. A parameter list is recognized when the initial nested list is empty or its second token is a colon; otherwise the list is a body expression. In the v0.1 baseline, lambda bodies have a synchronous context.
@@ -379,7 +392,7 @@ collect-expression = "(", "collect", iteration-binding,
 
 ```lisp
 (for (item in items)
-    (set total (+ total item->total)))
+    (set total (+ total item.total)))
 ```
 
 ### Collection transformation
@@ -387,8 +400,8 @@ collect-expression = "(", "collect", iteration-binding,
 ```lisp
 (let totals
     (collect (item in items)
-        (when (> item->total 0))
-        item->total))
+        (when (> item.total 0))
+        item.total))
 ```
 
 The proposed semantics are iteration over authorized iterable values, optional filtering and collection of result values. A loop must execute within runtime limits. Multiple bindings are recognized by the baseline parser, but the precise nesting/evaluation order is not yet finalized.
@@ -396,20 +409,20 @@ The proposed semantics are iteration over authorized iterable values, optional f
 ## 13. Member access and resource references
 
 ```ebnf
-member-path     = identifier, ( "." | "->" ), identifier,
-                  { ( "." | "->" ), identifier } ;
+member-path     = identifier, ".", identifier, { ".", identifier } ;
 ```
 
 ```lisp
-self->name
-self->customer->name
+self.name
+self.customer.name
 Partner.get
 event.next
 #res-partner
 ```
 
-- `->` denotes instance-member access.
-- `.` denotes qualified/static access or an explicitly supported context member.
+- `.` is the only member-access operator: `obj.member` reads a member of an instance (`self.total`), a type (`Partner.get`) or a context value (`event.next`). Paths chain from left to right: `self.customer.name` is the `name` of `self.customer`.
+- There are no spaces around `.`; `self . total` is three symbols.
+- `->` is not an Orbital operator; `self->total` is a syntax error.
 - `#name` denotes a registry reference. It is resolved according to the expected type and namespace of its syntactic context.
 - A reference must not be treated as an arbitrary import or filesystem path.
 - Access to Python internals or unrestricted reflection must not be inferred from the presence of a member path.
@@ -447,7 +460,7 @@ A decorator precedes its target declaration, in source order. Each decorator is 
 
 ```lisp
 (property total: decimal
-    (get (=> (* self->quantity self->price))))
+    (get (=> (* self.quantity self.price))))
 ```
 
 A property may have an initializer or accessors, not both. Accessor kinds must be unique. In a property initializer position, `(get ...)` and `(set ...)` denote accessor declarations and must wrap a lambda.
@@ -457,11 +470,11 @@ Decorators such as these can be supplied by the corresponding runtime components
 ```lisp
 (@transaction)
 (fn approve ()
-    (set self->state "approved"))
+    (set self.state "approved"))
 
 (@event)
 (fn confirm ()
-    (set self->state "confirmed"))
+    (set self.state "confirmed"))
 ```
 
 The presence of a decorator does not itself implement transactions or events. `@event` without a name is intended to use the method name as its local event identity. The event subsystem is responsible for name resolution and continuation through `event.next`; listener syntax is not included here.
@@ -527,10 +540,10 @@ A registered model reference in the type position allows the ORM to resolve the 
 
     (@transaction)
     (fn approve ()
-        (set self->state "approved"))
+        (set self.state "approved"))
 
     (fn requires-approval (): bool
-        (return (> self->total 1000))))
+        (return (> self.total 1000))))
 ```
 
 ### Extend an existing model
@@ -540,7 +553,7 @@ A registered model reference in the type position allows the ORM to resolve the 
     (field credit-limit: decimal 0)
 
     (fn has-credit (): bool
-        (return (> self->credit-limit 0))))
+        (return (> self.credit-limit 0))))
 ```
 
 Semantics:

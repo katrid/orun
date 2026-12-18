@@ -587,9 +587,30 @@ class BaseDatabaseSchemaEditor:
         sql = f'CONSTRAINT {self.quote_name(c.name)} {c.type} ({', '.join(c.expressions)})'
         if c.type == 'FOREIGN KEY':
             sql += ' ' + self.fk_sql(c)
-        if c.deferrable is not None:
-            sql += f' DEFERRABLE INITIALLY {c.deferrable}'
-        return sql
+        return sql + self.constraint_deferrable_sql(c)
+
+    @staticmethod
+    def constraint_deferral(c: metadata.Constraint) -> str | None:
+        """
+        Normalize `c.deferrable` to 'DEFERRED', 'IMMEDIATE' or None.
+        `deferrable` may be a deferral mode, a bool (model constraints'
+        `deferred` flag) or 'NOT VALID' (create without validating existing rows).
+        """
+        deferrable = c.deferrable
+        if deferrable is True:
+            return 'DEFERRED'
+        if isinstance(deferrable, str) and deferrable.upper() in ('DEFERRED', 'IMMEDIATE'):
+            return deferrable.upper()
+        return None
+
+    def constraint_deferrable_sql(self, c: metadata.Constraint) -> str:
+        """
+        Backend hook: the clause appended to a constraint definition.
+        Options a backend does not support (e.g. 'NOT VALID', PostgreSQL only)
+        are omitted.
+        """
+        mode = self.constraint_deferral(c)
+        return f' DEFERRABLE INITIALLY {mode}' if mode else ''
 
     def column_type_sql(self, col: metadata.Column) -> str:
         sql = self.connection.data_types[col.type]

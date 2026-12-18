@@ -432,6 +432,12 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         self.execute(sql)
         self.execute('UPDATE %s SET %s = %s' % (field.model._meta.db_table, field.column, old_column))
 
+    def constraint_deferrable_sql(self, c: metadata.Constraint) -> str:
+        # SQLite only supports DEFERRABLE on foreign keys
+        if c.type != 'FOREIGN KEY':
+            return ''
+        return super().constraint_deferrable_sql(c)
+
     def create_constraint(self, table: metadata.Table, c: metadata.Constraint):
         if c.type == 'UNIQUE':
             sql = f'CREATE UNIQUE INDEX {self.quote_name(c.name)} ON {table.tablename} ({", ".join(c.expressions)})'
