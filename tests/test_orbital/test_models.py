@@ -24,15 +24,15 @@ GRAMMAR_EXAMPLES = [
 
     (@transaction)
     (fn approve ()
-        (set self->state "approved"))
+        (set self.state "approved"))
 
     (fn requires-approval (): bool
-        (return (> self->total 1000))))''',
+        (return (> self.total 1000))))''',
     '''(extend #res-partner
     (field credit-limit: decimal 0)
 
     (fn has-credit (): bool
-        (return (> self->credit-limit 0))))''',
+        (return (> self.credit-limit 0))))''',
     '''(join (as #sale-order o)
     (join (as #res-partner p) on (= o.customer p.id))
     select o.number p.name o.total
@@ -50,14 +50,14 @@ SALE_ORDER = '''(model sale-order
     (field state: string "draft")
 
     (property is-big: bool
-        (get (=> (> self->total 1000))))
+        (get (=> (> self.total 1000))))
 
     (@transaction)
     (fn approve ()
-        (set self->state "approved"))
+        (set self.state "approved"))
 
     (fn requires-approval (): bool
-        (return (> self->total 1000))))'''
+        (return (> self.total 1000))))'''
 
 
 class ModelTests(TestCase):
@@ -114,7 +114,7 @@ class ModelTests(TestCase):
         ext = self.parse_one('(extend #res-partner\n'
                              '    (field credit-limit: decimal 0)\n'
                              '    (fn has-credit (): bool\n'
-                             '        (return (> self->credit-limit 0))))')
+                             '        (return (> self.credit-limit 0))))')
         self.assertIsInstance(ext, models.ModelExtension)
         self.assertEqual(ext.reference, p.Reference('res-partner'))
         self.assertEqual([f.name for f in ext.fields], ['credit-limit'])

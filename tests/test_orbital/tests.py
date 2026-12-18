@@ -91,10 +91,17 @@ class TokenizeTests(TestCase):
         self.assertEqual(p.parse("(let label 'Pedidos')").body[0].value, p.Literal('string', 'Pedidos', "'Pedidos'"))
 
     def test_symbols_and_paths(self):
-        self.assertEqual(self.kinds('customer-name self->total Partner.get event.next a-b->c x-1'), [
-            ('symbol', 'customer-name'), ('symbol', 'self->total'), ('symbol', 'Partner.get'),
-            ('symbol', 'event.next'), ('symbol', 'a-b->c'), ('symbol', 'x-1'),
+        self.assertEqual(self.kinds('customer-name self.total Partner.get event.next a-b.c x-1'), [
+            ('symbol', 'customer-name'), ('symbol', 'self.total'), ('symbol', 'Partner.get'),
+            ('symbol', 'event.next'), ('symbol', 'a-b.c'), ('symbol', 'x-1'),
         ])
+
+    def test_arrow_member_access_is_rejected(self):
+        for source in ('self->total', '(set self->state "x")', 'self.customer->name'):
+            with self.subTest(source=source):
+                with self.assertRaises(p.OrbitalSyntaxError) as cm:
+                    p.tokenize(source)
+                self.assertIn("member access uses '.'", str(cm.exception))
 
     def test_prefixed_atoms(self):
         tokens = p.tokenize('#res-partner @event')
@@ -196,11 +203,11 @@ class ReaderTests(TestCase):
 # Examples from docs/orbital/grammar.md (wrapped in a function where they use return/await).
 # The model, extend and join examples are in test_models.py.
 GRAMMAR_EXAMPLES = [
-    '42 -12 12.50 "Cliente" true null customer-name #res-partner self->total Partner.get event.next',
+    '42 -12 12.50 "Cliente" true null customer-name #res-partner self.total Partner.get event.next',
     '(fn add (a: int b: int): int\n    (return (+ a b)))',
     '(let quantity 10) (let price 25.50) (let total (* quantity price))',
     '(let quantity: int 10) (let total: decimal 0) (let customer: #res-partner (get-customer))',
-    '(set quantity (+ quantity 1)) (set total (* quantity price)) (set self->state "approved")',
+    '(set quantity (+ quantity 1)) (set total (* quantity price)) (set self.state "approved")',
     '(+ a b) (- a b) (- a) (* quantity price) (/ total quantity) (% number 2)',
     '(= state "draft") (!= state "cancelled") (> total 1000) (>= quantity 10) (< price limit) (<= q a)',
     '(and active (> total 0)) (or approved authorized) (not cancelled)',
@@ -212,14 +219,14 @@ GRAMMAR_EXAMPLES = [
     '(fn calculate-discount (total: decimal rate: decimal = 0.10): decimal\n    (return (* total rate)))',
     '(static fn validate (value: decimal): bool\n    (return (> value 0)))',
     '(async fn find-partner (id: int): #res-partner\n    (return (await (Partner.get id))))',
-    '(=> (x: int) (* x 2)) (=> (a: decimal b: decimal) (+ a b)) (=> self->total)',
+    '(=> (x: int) (* x 2)) (=> (a: decimal b: decimal) (+ a b)) (=> self.total)',
     '(let i 0)\n(while (< i 10)\n    (set i (+ i 1)))',
-    '(for (item in items)\n    (set total (+ total item->total)))',
-    '(let totals\n    (collect (item in items)\n        (when (> item->total 0))\n        item->total))',
+    '(for (item in items)\n    (set total (+ total item.total)))',
+    '(let totals\n    (collect (item in items)\n        (when (> item.total 0))\n        item.total))',
     '(type Money\n    (property amount: decimal 0)\n    (property currency: string "BRL"))',
-    '(type Line (property total: decimal\n    (get (=> (* self->quantity self->price)))))',
-    '(@transaction)\n(fn approve ()\n    (set self->state "approved"))\n\n'
-    '(@event)\n(fn confirm ()\n    (set self->state "confirmed"))',
+    '(type Line (property total: decimal\n    (get (=> (* self.quantity self.price)))))',
+    '(@transaction)\n(fn approve ()\n    (set self.state "approved"))\n\n'
+    '(@event)\n(fn confirm ()\n    (set self.state "confirmed"))',
 ]
 
 
@@ -235,12 +242,12 @@ class ParserTests(TestCase):
                 self.assertIsInstance(p.parse(source), p.Program)
 
     def test_atoms(self):
-        body = p.parse('42 12.50 "x" null self->customer->name #res-partner').body
+        body = p.parse('42 12.50 "x" null self.customer.name #res-partner').body
         self.assertEqual(body[0], p.Literal('integer', '42', '42'))
         self.assertEqual(body[1], p.Literal('decimal', '12.50', '12.50'))
         self.assertEqual(body[2], p.Literal('string', 'x', '"x"'))
         self.assertEqual(body[3], p.Literal('null', None, 'null'))
-        self.assertEqual(body[4], p.Path('self->customer->name', ('self', 'customer', 'name'), ('->', '->')))
+        self.assertEqual(body[4], p.Path('self.customer.name', ('self', 'customer', 'name')))
         self.assertEqual(body[5], p.Reference('res-partner'))
 
     def test_call_with_named_arguments(self):
@@ -257,8 +264,8 @@ class ParserTests(TestCase):
     def test_let_and_set(self):
         let = self.parse_one('(let customer: #res-partner (get-customer))')
         self.assertEqual((let.name, let.type), ('customer', p.TypeRef(p.Reference('res-partner'))))
-        set_ = self.parse_one('(set self->state "approved")')
-        self.assertEqual(set_.target.text, 'self->state')
+        set_ = self.parse_one('(set self.state "approved")')
+        self.assertEqual(set_.target.text, 'self.state')
 
     def test_function(self):
         fn = self.parse_one('(static async fn find (id: int rate: decimal = 0.10): (list #sale-order)\n'
@@ -295,14 +302,14 @@ class ParserTests(TestCase):
         self.assertEqual([b.name for b in loop.bindings], ['a', 'b'])
         collect = self.parse_one('(collect (i in items) (when (> i 0)) i)')
         self.assertIsNotNone(collect.when)
-        self.assertEqual(collect.result, p.Path('i', ('i',), ()))
+        self.assertEqual(collect.result, p.Path('i', ('i',)))
         self.assertIsInstance(self.parse_one('(while (< i 10) (set i (+ i 1)))'), p.While)
 
     def test_type_and_properties(self):
         typ = self.parse_one('(type Line\n'
                              '    (property qty: int 1 :label "Quantity")\n'
                              '    (property total: decimal\n'
-                             '        (get (=> (* self->qty 2)))\n'
+                             '        (get (=> (* self.qty 2)))\n'
                              '        (set (=> (v: decimal) v))))')
         qty, total = typ.members
         self.assertEqual(qty.initializer, p.Literal('integer', '1', '1'))
@@ -362,7 +369,7 @@ class RegistryTests(TestCase):
 
     def test_extension_form(self):
         def handler(parser, form, ctx, decorators):
-            return p.Call(p.Path('menu', ('menu',), ()), tuple(parser.parse_expression(i, ctx) for i in form.items[1:]))
+            return p.Call(p.Path('menu', ('menu',)), tuple(parser.parse_expression(i, ctx) for i in form.items[1:]))
 
         registry = p.default_registry()
         registry.register('menu', handler, kind=p.FormKind.DECLARATION)
@@ -549,11 +556,11 @@ class CompileTests(TestCase):
 
     def test_names_and_paths(self):
         self.assertEqual(self.unparse('customer-name'), 'customer_name')
-        self.assertEqual(self.unparse('self->customer->name'), 'self.customer.name')
+        self.assertEqual(self.unparse('self.customer.name'), 'self.customer.name')
         self.assertEqual(self.unparse('Partner.get'), 'Partner.get')
         self.assertEqual(self.unparse('(from class)'), 'from_(class_)')  # Python keywords
         record = Record(customer=Record(name='ACME'))
-        self.assertEqual(evaluate('self->customer->name', self=record), 'ACME')
+        self.assertEqual(evaluate('self.customer.name', self=record), 'ACME')
 
     def test_python_name(self):
         self.assertEqual(p.python_name('credit-limit'), 'credit_limit')
@@ -583,7 +590,7 @@ class CompileTests(TestCase):
 
     def test_decimal_field_arithmetic(self):
         record = Record(total=Decimal('1500.00'))  # DecimalField values are Decimal
-        self.assertEqual(evaluate('(* self->total 0.05)', self=record), Decimal('75.0000'))
+        self.assertEqual(evaluate('(* self.total 0.05)', self=record), Decimal('75.0000'))
 
     def test_comparisons(self):
         self.assertIs(evaluate('(= state "draft")', state='draft'), True)
@@ -620,7 +627,7 @@ class CompileTests(TestCase):
         self.assertEqual(double(21), 42)
         add = evaluate('(=> (a: decimal b: decimal = 0.10) (+ a b))')
         self.assertEqual(add(Decimal('1')), Decimal('1.10'))
-        self.assertEqual(evaluate('(=> self->total)', self=Record(total=3))(), 3)
+        self.assertEqual(evaluate('(=> self.total)', self=Record(total=3))(), 3)
         # several body expressions: the result is the last one
         self.assertEqual(evaluate('(=> (x: int) (let y (* x 2)) (+ y 1))')(5), 11)
 
@@ -631,7 +638,7 @@ class CompileTests(TestCase):
 
     def test_collect(self):
         items = [Record(total=Decimal('3')), Record(total=Decimal('0')), Record(total=Decimal('4.5'))]
-        self.assertEqual(evaluate('(collect (item in items) (when (> item->total 0)) item->total)', items=items),
+        self.assertEqual(evaluate('(collect (item in items) (when (> item.total 0)) item.total)', items=items),
                          [Decimal('3'), Decimal('4.5')])
         self.assertEqual(self.unparse('(collect (a in xs) (b in ys) (+ a b))'), '[a + b for a in xs for b in ys]')
 
@@ -657,7 +664,7 @@ class CompileTests(TestCase):
 
     def test_errors(self):
         cases = [
-            ('(set self->state "x")', 'statement'),
+            ('(set self.state "x")', 'statement'),
             ('(while true 1)', "'while'"),
             ('(for (i in xs) i)', "'for'"),
             ('(fn f () 1)', 'declarations'),
@@ -781,7 +788,7 @@ class RoundTests(TestCase):
         self.assertEqual(evaluate('(round (/ 0.2 3) 2)'), Decimal('0.07'))
         self.assertEqual(evaluate('(round (* quantity price) 2)', quantity=3, price=Decimal('19.99')),
                          Decimal('59.97'))
-        self.assertEqual(str(evaluate('(round (* self->total 0.05) 2)', self=Record(total=Decimal('1500.00')))),
+        self.assertEqual(str(evaluate('(round (* self.total 0.05) 2)', self=Record(total=Decimal('1500.00')))),
                          '75.00')
 
 
@@ -834,14 +841,14 @@ class AggregateTests(TestCase):
     def test_count(self):
         self.assertEqual(evaluate('(count xs)', xs=[1, None, 3]), 2)
         self.assertEqual(evaluate('(count xs)', xs=[]), 0)
-        self.assertEqual(evaluate('(count (collect (l in lines) (when (> l->total 0)) l))', lines=self.lines), 2)
+        self.assertEqual(evaluate('(count (collect (l in lines) (when (> l.total 0)) l))', lines=self.lines), 2)
 
     def test_sum(self):
         self.assertEqual(evaluate('(sum xs)', xs=[1, 2, 3]), 6)
         self.assertIsInstance(evaluate('(sum xs)', xs=[1, 2, 3]), int)
         self.assertEqual(evaluate('(sum xs)', xs=[1, Decimal('2.5'), None]), Decimal('3.5'))
         self.assertEqual(evaluate('(sum xs)', xs=[0.1, 0.2]), Decimal('0.3'))  # floats via displayed digits
-        self.assertEqual(evaluate('(sum (collect (l in lines) (* l->quantity l->price)))', lines=self.lines),
+        self.assertEqual(evaluate('(sum (collect (l in lines) (* l.quantity l.price)))', lines=self.lines),
                          Decimal('22.00'))
 
     def test_avg(self):
@@ -857,7 +864,7 @@ class AggregateTests(TestCase):
         self.assertEqual(evaluate('(min 1 5 3)'), 1)
         self.assertEqual(evaluate('(max a null)', a=4), 4)  # like greatest()
         self.assertEqual(evaluate('(max xs)', xs=['b', 'a']), 'b')
-        self.assertEqual(evaluate('(max (collect (l in lines) l->total))', lines=self.lines), Decimal('10.00'))
+        self.assertEqual(evaluate('(max (collect (l in lines) l.total))', lines=self.lines), Decimal('10.00'))
 
     def test_empty_is_null_like_postgresql(self):
         for name in ('sum', 'avg', 'max', 'min'):

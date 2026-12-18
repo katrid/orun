@@ -101,7 +101,7 @@ class TokenKind:
     LPAREN = 'lparen'
     RPAREN = 'rparen'
     COLON = 'colon'
-    SYMBOL = 'symbol'  # identifier or path: customer-name, self->total, Partner.get
+    SYMBOL = 'symbol'  # identifier or path: customer-name, self.total, Partner.get
     REFERENCE = 'reference'  # #res-partner
     DECORATOR = 'decorator'  # @event
     KEYWORD = 'keyword'  # :name
@@ -133,8 +133,7 @@ class Token:
 _IDENT = r'[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*'
 _IDENT_RE = re.compile(_IDENT)
 _FULL_IDENT_RE = re.compile(_IDENT + r'\Z')
-_PATH_RE = re.compile(_IDENT + r'(?:(?:\.|->)' + _IDENT + r')*')
-_PATH_SPLIT_RE = re.compile(r'(\.|->)')
+_PATH_RE = re.compile(_IDENT + r'(?:\.' + _IDENT + r')*')
 _NUMBER_RE = re.compile(r'-?[0-9]+(\.[0-9]+)?')
 # Strings use " or ' as delimiters. Escapes are JSON's plus \' (valid in both kinds), so
 # either quote can appear inside either kind: "it's", 'say "hi"', 'it\'s', "say \"hi\"".
@@ -281,7 +280,7 @@ class _Lexer:
         if not m:
             self.error(f"'{prefix}' must be immediately followed by an identifier")
         end = m.end()
-        if self.src.startswith(('.', '->'), end) and kind == TokenKind.REFERENCE:
+        if self.src.startswith('.', end) and kind == TokenKind.REFERENCE:
             self.error('model references are simple names; dotted or qualified references are not supported',
                        end - self.pos)
         return self.emit(kind, end - self.pos, m.group())
@@ -295,6 +294,8 @@ class _Lexer:
     def symbol(self) -> Token:
         m = _PATH_RE.match(self.src, self.pos)
         text = m.group()
+        if self.src.startswith('->', m.end()) and _IDENT_RE.match(self.src, m.end() + 2):
+            self.error("member access uses '.': write 'obj.member', not 'obj->member'", len(text) + 2)
         if text in _RESERVED_LITERALS:
             kind, value = _RESERVED_LITERALS[text]
             return self.emit(kind, len(text), value)
@@ -398,14 +399,13 @@ class Literal(Node):
 
 @dataclass(slots=True)
 class Path(Node):
-    """A symbol, possibly qualified: ``total``, ``self->customer->name``, ``Partner.get``."""
+    """A symbol, possibly qualified: ``total``, ``self.customer.name``, ``Partner.get``."""
     text: str
-    names: tuple[str, ...]
-    separators: tuple[str, ...]  # '.' or '->', one fewer than names
+    names: tuple[str, ...]  # 'self.customer.name' -> ('self', 'customer', 'name')
 
     @property
     def is_simple(self) -> bool:
-        return not self.separators
+        return len(self.names) == 1
 
 
 @dataclass(slots=True)
@@ -952,8 +952,7 @@ class Parser:
 
     @staticmethod
     def make_path(node: Atom) -> Path:
-        parts = _PATH_SPLIT_RE.split(node.text)
-        return Path(node.text, tuple(parts[0::2]), tuple(parts[1::2]), span=node.span)
+        return Path(node.text, tuple(node.text.split('.')), span=node.span)
 
     def parse_call(self, node: SList, ctx: Context) -> Call:
         head_node = node.items[0]
@@ -1387,7 +1386,7 @@ class _PythonExpressionCompiler:
         return ast.Constant(node.value)  # string, boolean, null
 
     def visit_Path(self, node: Path, ctx: Optional[ast.expr_context] = None) -> ast.expr:
-        # Both '->' (instance member) and '.' (qualified access) become attribute access.
+        # obj.member is attribute access.
         names = [python_name(name, node.span) for name in node.names]
         result: ast.expr = ast.Name(names[0], ast.Load() if len(names) > 1 or ctx is None else ctx)
         for i, name in enumerate(names[1:], 2):

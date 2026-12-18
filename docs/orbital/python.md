@@ -66,7 +66,7 @@ Orbital names become Python names with `python_name`: hyphens become underscores
 | `(property x: T init)` | class attribute `x = init` |
 | `(property x: T (get ...) (set ...))` | `x = property(getter, setter)` |
 | `(let x v)` inside a type | class attribute |
-| `(set self->x v)` | `self.x = v` |
+| `(set self.x v)` | `self.x = v` |
 | `(if c a b)` in a function body | `if c: a` / `else: b` |
 | `(while c body...)` | `while c: ...` |
 | `(for (a in xs) (b in ys) body...)` | nested `for` loops, `a` outermost |
@@ -85,7 +85,7 @@ A compiled `type` is a Python class based on `orun.orbital.runtime.OrbitalObject
     (property amount: decimal 0)
     (property currency: string "BRL")
     (fn double ()
-        (set self->amount (* self->amount 2))
+        (set self.amount (* self.amount 2))
         (return self)))
 ```
 

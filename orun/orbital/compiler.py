@@ -17,7 +17,7 @@ Orbital                                   Python
 ``(property x: T init)``                  class attribute ``x = init``
 ``(property x: T (get ...) (set ...))``   ``x = property(getter, setter)``
 ``(let x v)`` / ``(set x v)``             ``x = v``
-``(set self->x v)``                       ``self.x = v``
+``(set self.x v)``                       ``self.x = v``
 ``(if c a b)`` as a statement             ``if c: a`` / ``else: b``
 ``(while c body...)``                     ``while c: ...``
 ``(for (a in xs) (b in ys) body...)``     nested ``for`` loops

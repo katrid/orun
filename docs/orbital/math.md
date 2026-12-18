@@ -18,7 +18,7 @@ Fractional numbers are exact decimals by default, never binary floats. This matc
 
 ```lisp
 (= (+ 0.1 0.2) 0.3)          ; true
-(* self->total 0.05)         ; total is a DecimalField: stays Decimal
+(* self.total 0.05)         ; total is a DecimalField: stays Decimal
 ```
 
 A decimal literal keeps its written scale: `12.50` has two decimal places.
@@ -112,7 +112,7 @@ The result always has the requested number of decimal places, padding with zeros
 ```lisp
 (let line-total (round (* quantity price) 2))
 
-(let commission (round (* self->total 0.05) 2))
+(let commission (round (* self.total 0.05) 2))
 
 (fn average-price (total: decimal quantity: int): decimal
     (return (round (/ total quantity) 2)))
@@ -167,7 +167,7 @@ count-call = "(", "count", expression, ")" ;
 
 ```lisp
 (count lines)                                         ; every line
-(count (collect (l in lines) (when (> l->total 0)) l)) ; lines with a positive total
+(count (collect (l in lines) (when (> l.total 0)) l)) ; lines with a positive total
 ```
 
 | Items | Result |
@@ -190,8 +190,8 @@ sum-call = "(", "sum", expression, ")" ;
 **Returns** an `int` when every item is an integer, otherwise a `decimal`. Returns `null` when there is nothing to add.
 
 ```lisp
-(let total (sum (collect (l in lines) l->total)))
-(let amount (sum (collect (l in lines) (* l->quantity l->price))))
+(let total (sum (collect (l in lines) l.total)))
+(let amount (sum (collect (l in lines) (* l.quantity l.price))))
 ```
 
 | Items | Result |
@@ -228,7 +228,7 @@ avg-call = "(", "avg", expression, ")" ;
 The result carries up to 28 significant digits; round it before storing or displaying:
 
 ```lisp
-(round (avg (collect (l in lines) l->price)) 2)
+(round (avg (collect (l in lines) l.price)) 2)
 ```
 
 PostgreSQL displays `avg` with a different number of places (`1.5000000000000000`); the values are equal.
@@ -254,7 +254,7 @@ With one argument, `max` and `min` look inside a collection. With several argume
 **Returns** the value itself, with its own type, or `null` when there is no non-null value.
 
 ```lisp
-(max (collect (l in lines) l->total))     ; highest line total
+(max (collect (l in lines) l.total))     ; highest line total
 (min 1 5 3)                               ; 1
 (max discount 0)                          ; never negative
 (max a null)                              ; a

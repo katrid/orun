@@ -87,7 +87,7 @@ class CompileModuleTests(TestCase):
         self.assertIsNone(env['nothing']())
 
     def test_member_assignment(self):
-        env = run_module('(fn approve (order: any) (set order->state "approved"))')
+        env = run_module('(fn approve (order: any) (set order.state "approved"))')
         order = Record(state='draft')
         env['approve'](order)
         self.assertEqual(order.state, 'approved')
@@ -131,10 +131,10 @@ class CompileModuleTests(TestCase):
                 (property currency: string 'BRL')
                 (property note: string)
                 (property label: string
-                    (get (=> (+ self->currency "!")))
-                    (set (=> (value: string) (set self->currency value))))
+                    (get (=> (+ self.currency "!")))
+                    (set (=> (value: string) (set self.currency value))))
                 (fn double ()
-                    (set self->amount (* self->amount 2))
+                    (set self.amount (* self.amount 2))
                     (return self))
                 (static fn zero (): Money
                     (return (Money))))
@@ -161,7 +161,7 @@ class CompileModuleTests(TestCase):
             (type Line
                 (property quantity: int 1)
                 (property price: decimal 0)
-                (property total: decimal (get (=> (* self->quantity self->price)))))
+                (property total: decimal (get (=> (* self.quantity self.price)))))
         ''')
         line = env['Line'](quantity=3, price=Decimal('2.50'))
         self.assertEqual(line.total, Decimal('7.50'))
@@ -172,9 +172,9 @@ class CompileModuleTests(TestCase):
         env = run_module('''
             (type T
                 (property x: int 2)
-                (property a: int (get (=> (let y (* self->x 10)) (+ y 1))))
-                (property b: int (get (=> (if (> self->x 1) "big" "small"))))
-                (property c: int (get (=> (if (> self->x 1) (return "early")) "late"))))
+                (property a: int (get (=> (let y (* self.x 10)) (+ y 1))))
+                (property b: int (get (=> (if (> self.x 1) "big" "small"))))
+                (property c: int (get (=> (if (> self.x 1) (return "early")) "late"))))
         ''')
         t = env['T']()
         self.assertEqual((t.a, t.b, t.c), (21, 'big', 'early'))
@@ -258,7 +258,7 @@ class ImporterTests(TestCase):
         self.write('orb_shop/__init__.py', '')
         self.write('orb_shop/orders.orb', '''
             (fn lines-total (lines: list): decimal
-                (return (sum (collect (l in lines) (* l->quantity l->price)))))
+                (return (sum (collect (l in lines) (* l.quantity l.price)))))
         ''')
         from orb_shop import orders
         lines = [Record(quantity=2, price=Decimal('5.00')), Record(quantity=1, price=Decimal('1.50'))]
