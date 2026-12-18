@@ -25,6 +25,7 @@ A module may register new definitions, functions, decorators and types. It must 
 | Notation | Meaning |
 | --- | --- |
 | `"token"` | Literal token |
+| `'token'` | Literal token (used when the token is a double quote) |
 | `a, b` | Sequence |
 | `a \| b` | Alternative |
 | `[ a ]` | Optional |
@@ -49,7 +50,13 @@ integer         = [ "-" ], digit, { digit } ;
 decimal         = integer, ".", digit, { digit } ;
 boolean         = "true" | "false" ;
 null            = "null" ;
-string          = ? JSON double-quoted string with valid escapes ? ;
+string          = double-quoted | single-quoted ;
+double-quoted   = '"', { string-char | "'" | escape }, '"' ;
+single-quoted   = "'", { string-char | '"' | escape }, "'" ;
+string-char     = ? any character except '"', "'", "\" or a control character ? ;
+escape          = "\", ( '"' | "'" | "\" | "/" | "b" | "f" | "n" | "r" | "t"
+                       | "u", hex-digit, hex-digit, hex-digit, hex-digit ) ;
+hex-digit       = digit | "A" … "F" | "a" … "f" ;
 literal         = string | integer | decimal | boolean | null ;
 
 operator        = "+" | "-" | "*" | "/" | "%" | "=" | "!="
@@ -64,7 +71,9 @@ Lexical rules:
 - Parentheses and colons delimit tokens. Otherwise, separate adjacent tokens with whitespace.
 - Comments start with a semicolon outside a string and extend to the end of the line.
 - Indentation has no grammatical meaning. Four spaces are recommended.
-- Strings use JSON escaping. Numbers retain their textual representation until typed.
+- Strings are delimited by double quotes (`"`) or single quotes (`'`); both kinds are equivalent. Unlike most Lisps, `'` is not a quote operator.
+- Strings use JSON escapes, plus `\'`. Either quote may appear unescaped inside a string delimited by the other, or escaped inside either kind. Control characters, including newlines, must be escaped.
+- Numbers retain their textual representation until typed.
 - Use kebab-case for variables, methods and resource identifiers; PascalCase for ordinary named types.
 - The literals `true`, `false` and `null` are reserved and cannot be used as unqualified declaration names.
 - The `#` and `@` prefixes must be contiguous with their identifier.
@@ -77,6 +86,10 @@ Lexical rules:
 -12
 12.50
 "Cliente"
+'Cliente'
+"it's"
+'say "hi"'
+'it\'s'
 true
 null
 customer-name

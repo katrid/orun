@@ -1,0 +1,16 @@
+Invoice
+-------
+Keyboard 2 x 49.90 = 99.80
+Monitor 1 x 899.00 = 899.00
+USB-C cable 3 x 12.50 = 37.50
+
+Subtotal: 1036.30
+Discount: 103.63
+Total: 932.67
+Most expensive line: 899.00
+
+Payment in 3 installments:
+1 310.89
+2 310.89
+3 310.89
+Paid in full: true

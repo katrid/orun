@@ -11,9 +11,9 @@ stages the specification separates:
 3. :func:`parse` -- the semantic grammar of the recognized forms. Forms and
    declaration bodies are dispatched through a :class:`FormRegistry` and
    added by installing an :class:`Extension` (``docs/orbital/extensions.md``).
-   The core language (sections 5-14) is the ``core`` extension; the Orbe ORM
-   forms ``model``, ``extend``, ``field`` and ``join`` (sections 15-16) are the
-   ``orbe`` extension. Registering a head or body that already exists is an
+   The core language (sections 5-14) is the ``core`` extension. The Orbe ORM
+   forms ``model``, ``extend``, ``field`` and ``join`` (sections 15-16) live in
+   :mod:`orun.orbital.models` and are installed by :func:`default_registry`. Registering a head or body that already exists is an
    error: an extension may not silently override a core form.
 
 The parser checks structure only (form shapes, parameter rules, property
@@ -25,11 +25,10 @@ from __future__ import annotations
 
 import ast
 import importlib
-import json
 import keyword
 import re
 from dataclasses import dataclass, field
-from typing import Callable, Iterable, Optional, Sequence, Union
+from typing import Callable, ClassVar, Iterable, Optional, Sequence, Union
 
 __all__ = [
     # errors / spans
@@ -42,11 +41,11 @@ __all__ = [
     'Node', 'Program', 'Literal', 'Path', 'Reference', 'Operator', 'NamedArgument',
     'Call', 'Let', 'Set', 'If', 'Return', 'Lambda', 'Await', 'While', 'IterationBinding',
     'For', 'Collect', 'TypeName', 'TypeRef', 'TypeApply', 'Parameter', 'Decorator',
-    'Function', 'Accessor', 'Property', 'TypeDefinition', 'Field', 'ModelDefinition',
-    'ModelExtension', 'QuerySource', 'JoinClause', 'Ordering', 'Query',
+    'Function', 'Accessor', 'Property', 'TypeDefinition',
     # semantic parser
     'Context', 'FormKind', 'FormRegistry', 'Extension', 'CORE', 'Parser', 'load_extension',
-    'core_extension', 'orbe_extension', 'DEFAULT_EXTENSIONS', 'core_registry', 'default_registry', 'parse',
+    'core_extension', 'DEFAULT_EXTENSIONS', 'core_registry', 'default_registry', 'parse',
+    'is_symbol', 'is_kind', 'head_text', 'split_named',
     # python backend
     'OrbitalCompileError', 'compile_expression', 'python_name', 'BUILTIN_FUNCTIONS', 'RUNTIME_HELPERS',
     'builtin_python_name',
@@ -126,6 +125,8 @@ class Token:
     def describe(self) -> str:
         if self.kind in (TokenKind.LPAREN, TokenKind.RPAREN, TokenKind.COLON):
             return f"'{self.text}'"
+        if self.kind == TokenKind.STRING:
+            return f'string {self.text}'  # already quoted
         return f"{self.kind} '{self.text}'"
 
 
@@ -135,7 +136,40 @@ _FULL_IDENT_RE = re.compile(_IDENT + r'\Z')
 _PATH_RE = re.compile(_IDENT + r'(?:(?:\.|->)' + _IDENT + r')*')
 _PATH_SPLIT_RE = re.compile(r'(\.|->)')
 _NUMBER_RE = re.compile(r'-?[0-9]+(\.[0-9]+)?')
-_STRING_RE = re.compile(r'"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"')
+# Strings use " or ' as delimiters. Escapes are JSON's plus \' (valid in both kinds), so
+# either quote can appear inside either kind: "it's", 'say "hi"', 'it\'s', "say \"hi\"".
+_ESCAPE = r'''\\(?:["'\\/bfnrt]|u[0-9a-fA-F]{4})'''
+_STRING_RES = {
+    '"': re.compile(r'"(?:[^"\\\x00-\x1f]|' + _ESCAPE + r')*"'),
+    "'": re.compile(r"'(?:[^'\\\x00-\x1f]|" + _ESCAPE + r")*'"),
+}
+_SIMPLE_ESCAPES = {'"': '"', "'": "'", '\\': '\\', '/': '/',
+                   'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t'}
+# Tried in order: a UTF-16 surrogate pair (high D800-DBFF then low DC00-DFFF), any other
+# \uXXXX (including a lone surrogate, kept as is, like JSON), or a one-character escape.
+_UNESCAPE_RE = re.compile(r'\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})'
+                          r'|\\u([0-9a-fA-F]{4})'
+                          r'|\\(.)')
+
+
+def _unescape(m: re.Match) -> str:
+    high, low, code, simple = m.groups()
+    if high is not None:
+        # One character outside the BMP: \ud83d\ude00 -> U+1F600.
+        return chr(0x10000 + ((int(high, 16) - 0xD800) << 10) + (int(low, 16) - 0xDC00))
+    if code is not None:
+        return chr(int(code, 16))
+    return _SIMPLE_ESCAPES[simple]
+
+
+def _decode_string(literal: str) -> str:
+    """
+    Decode a quoted Orbital string (delimiters included). The lexer has already
+    matched it against _STRING_RES, so every escape is valid.
+    """
+    return _UNESCAPE_RE.sub(_unescape, literal[1:-1])
+
+
 # Longest operators first.
 _OPERATORS = ('!=', '==', '<=', '>=', '=>', '|>', '+', '-', '*', '/', '%', '=', '<', '>')
 _WHITESPACE = frozenset(' \t\r\n\f\v')
@@ -202,7 +236,7 @@ class _Lexer:
             if ch == ':':
                 yield self.colon_or_keyword()
                 continue
-            if ch == '"':
+            if ch == '"' or ch == "'":
                 tok = self.string()
             elif ch == '#' or ch == '@':
                 tok = self.prefixed(ch)
@@ -228,14 +262,18 @@ class _Lexer:
         return self.emit(TokenKind.COLON, 1)
 
     def string(self) -> Token:
-        m = _STRING_RE.match(self.src, self.pos)
+        quote = self.src[self.pos]
+        m = _STRING_RES[quote].match(self.src, self.pos)
         if not m:
             end = self.src.find('\n', self.pos)
             rest = self.src[self.pos:len(self.src) if end < 0 else end]
-            if rest.count('"') < 2:
+            # Unterminated unless the line has a closing quote that is not escaped.
+            closing = re.search(r'(?<!\\)(?:\\\\)*' + re.escape(quote), rest[1:])
+            if closing is None:
                 self.error('unterminated string literal', len(rest))
-            self.error('invalid string literal: strings use JSON escaping', len(rest))
-        return self.emit(TokenKind.STRING, len(m.group()), json.loads(m.group()))
+            self.error('invalid string literal: use JSON escapes or \\\' '
+                       '(control characters such as newlines must be escaped)', len(rest))
+        return self.emit(TokenKind.STRING, len(m.group()), _decode_string(m.group()))
 
     def prefixed(self, prefix: str) -> Token:
         kind = TokenKind.REFERENCE if prefix == '#' else TokenKind.DECORATOR
@@ -344,6 +382,11 @@ def read(source: str, filename: str = '<orbital>') -> list[SExpr]:
 @dataclass(slots=True, kw_only=True)
 class Node:
     span: Optional[Span] = field(default=None, repr=False, compare=False)
+    #: Set on node types with no Python expression form: the compile error message.
+    compile_error: ClassVar[Optional[str]] = None
+
+
+_DECLARATION_ERROR = 'declarations cannot be compiled as expressions'
 
 
 @dataclass(slots=True)
@@ -435,6 +478,7 @@ class Await(Node):
 class While(Node):
     test: 'Expression'
     body: tuple['Expression', ...]
+    compile_error = "'while' is a statement and has no expression form"
 
 
 @dataclass(slots=True)
@@ -447,6 +491,7 @@ class IterationBinding(Node):
 class For(Node):
     bindings: tuple[IterationBinding, ...]
     body: tuple['Expression', ...]
+    compile_error = "'for' is a statement and has no expression form; use 'collect'"
 
 
 @dataclass(slots=True)
@@ -492,6 +537,7 @@ class Function(Node):
     is_static: bool = False
     is_async: bool = False
     decorators: tuple[Decorator, ...] = ()
+    compile_error = _DECLARATION_ERROR
 
 
 @dataclass(slots=True)
@@ -516,58 +562,7 @@ class TypeDefinition(Node):
     name: str
     members: tuple[Node, ...]
     decorators: tuple[Decorator, ...] = ()
-
-
-@dataclass(slots=True)
-class Field(Node):
-    name: str
-    type: TypeExpression
-    default: Optional['Expression'] = None
-    kwargs: tuple[NamedArgument, ...] = ()
-    decorators: tuple[Decorator, ...] = ()
-
-
-@dataclass(slots=True)
-class ModelDefinition(Node):
-    name: str
-    members: tuple[Node, ...]
-
-
-@dataclass(slots=True)
-class ModelExtension(Node):
-    reference: Reference
-    members: tuple[Node, ...]
-
-
-@dataclass(slots=True)
-class QuerySource(Node):
-    reference: Reference
-    alias: Optional[str] = None
-
-
-@dataclass(slots=True)
-class JoinClause(Node):
-    source: QuerySource
-    on: 'Expression'
-
-
-@dataclass(slots=True)
-class Ordering(Node):
-    expression: 'Expression'
-    direction: Optional[str] = None  # 'asc' | 'desc'
-
-
-@dataclass(slots=True)
-class Query(Node):
-    source: QuerySource
-    joins: tuple[JoinClause, ...]
-    select: tuple['Expression', ...]
-    where: Optional['Expression'] = None
-    group_by: tuple['Expression', ...] = ()
-    having: Optional['Expression'] = None
-    order_by: tuple[Ordering, ...] = ()
-    limit: Optional['Expression'] = None
-    offset: Optional['Expression'] = None
+    compile_error = _DECLARATION_ERROR
 
 
 @dataclass(slots=True)
@@ -856,6 +851,12 @@ def _head_text(node: SExpr) -> Optional[str]:
     return None
 
 
+# Public helpers for extension form handlers.
+is_symbol = _is_symbol
+is_kind = _is_kind
+head_text = _head_text
+
+
 def _is_decorator_form(node: SExpr) -> bool:
     return isinstance(node, SList) and bool(node.items) and _is_kind(node.items[0], TokenKind.DECORATOR)
 
@@ -1063,6 +1064,14 @@ class Parser:
             params.append(Parameter(name, ptype, default, span=name_node.span.merge(end)))
         return tuple(params)
 
+    def parse_typed_header(self, form: SList, what: str) -> tuple[str, TypeExpression]:
+        """``(head identifier ":" type-expression ...)``: the name and type of a typed member."""
+        items = form.items
+        name = self.expect_identifier(items[1] if len(items) > 1 else None, form, f'{what} name')
+        if len(items) < 3 or not _is_kind(items[2], TokenKind.COLON):
+            raise OrbitalSyntaxError(f"{what} '{name}' requires a type annotation ('{name}: type')", form.span)
+        return name, self.parse_type(items[3] if len(items) > 3 else None, form)
+
     def parse_decorator(self, node: SList, ctx: Context) -> Decorator:
         """``"(" decorator-name { expression } { named-argument } ")"``"""
         args, kwargs = self.parse_arguments(node.items[1:], ctx, node)
@@ -1225,26 +1234,18 @@ def _type_definition(p: Parser, form: SList, ctx: Context, decorators) -> TypeDe
     return TypeDefinition(name, tuple(members), decorators, span=form.span)
 
 
-def _split_named(items: Sequence[SExpr]) -> tuple[Sequence[SExpr], Sequence[SExpr]]:
+def split_named(items: Sequence[SExpr]) -> tuple[Sequence[SExpr], Sequence[SExpr]]:
+    """Split form arguments into positional items and the ``:name value`` items after them."""
     for i, item in enumerate(items):
         if _is_kind(item, TokenKind.KEYWORD):
             return items[:i], items[i:]
     return items, ()
 
 
-def _typed_member_header(p: Parser, form: SList, what: str) -> tuple[str, TypeExpression]:
-    """``identifier ":" type-expression`` shared by ``property`` and ``field``."""
-    items = form.items
-    name = p.expect_identifier(items[1] if len(items) > 1 else None, form, f'{what} name')
-    if len(items) < 3 or not _is_kind(items[2], TokenKind.COLON):
-        raise OrbitalSyntaxError(f"{what} '{name}' requires a type annotation ('{name}: type')", form.span)
-    return name, p.parse_type(items[3] if len(items) > 3 else None, form)
-
-
 def _property(p: Parser, form: SList, ctx: Context, decorators) -> Property:
     """``"(" "property" identifier ":" type-expression [ initializer | accessor [ accessor ] ] { named } ")"``"""
-    name, ptype = _typed_member_header(p, form, 'property')
-    positional, named = _split_named(form.items[4:])
+    name, ptype = p.parse_typed_header(form, 'property')
+    positional, named = split_named(form.items[4:])
     kwargs = p.parse_named_arguments(named, ctx, form)
     initializer = None
     accessors: dict[str, Accessor] = {}
@@ -1287,143 +1288,8 @@ def core_registry() -> FormRegistry:
     return FormRegistry().install(core_extension)
 
 
-# ---------------------------------------------------------------------------
-# Orbe ORM forms (sections 15-16)
-# ---------------------------------------------------------------------------
-
-def _field(p: Parser, form: SList, ctx: Context, decorators) -> Field:
-    """``"(" "field" identifier ":" type-expression [ expression ] { named-argument } ")"``"""
-    name, ftype = _typed_member_header(p, form, 'field')
-    positional, named = _split_named(form.items[4:])
-    if len(positional) > 1:
-        raise OrbitalSyntaxError(f"field '{name}' accepts a single default expression; "
-                                 f"use named arguments for metadata", positional[1].span)
-    default = p.parse_expression(positional[0], ctx) if positional else None
-    kwargs = p.parse_named_arguments(named, ctx, form)
-    return Field(name, ftype, default, kwargs, decorators, span=form.span)
-
-
-def _model(p: Parser, form: SList, ctx: Context, _decorators) -> ModelDefinition:
-    """``"(" "model" identifier { model-member } ")"``"""
-    name = p.expect_identifier(form.items[1] if len(form.items) > 1 else None, form, 'model name')
-    members = p.parse_members(form.items[2:], 'model')
-    return ModelDefinition(name, tuple(members), span=form.span)
-
-
-def _extend(p: Parser, form: SList, ctx: Context, _decorators) -> ModelExtension:
-    """``"(" "extend" reference { model-member } ")"``"""
-    if len(form.items) < 2 or not _is_kind(form.items[1], TokenKind.REFERENCE):
-        found = form.items[1].describe() if len(form.items) > 1 else 'nothing'
-        raise OrbitalSyntaxError(f"'extend' requires a model reference such as #res-partner, found {found}",
-                                 form.span)
-    ref = Reference(form.items[1].value, span=form.items[1].span)
-    members = p.parse_members(form.items[2:], 'model')
-    return ModelExtension(ref, tuple(members), span=form.span)
-
-
-_QUERY_CLAUSES = ('select', 'where', 'group-by', 'having', 'order-by', 'limit', 'offset')
-
-
-def _query_source(p: Parser, node: Optional[SExpr], owner: SList) -> QuerySource:
-    """``reference | "(" "as" reference identifier ")"``"""
-    if node is None:
-        raise OrbitalSyntaxError("'join' requires a source model", owner.span)
-    if _is_kind(node, TokenKind.REFERENCE):
-        return QuerySource(Reference(node.value, span=node.span), span=node.span)
-    if (isinstance(node, SList) and len(node.items) == 3 and _is_symbol(node.items[0], 'as')
-            and _is_kind(node.items[1], TokenKind.REFERENCE)):
-        ref = Reference(node.items[1].value, span=node.items[1].span)
-        return QuerySource(ref, p.expect_identifier(node.items[2], node, 'alias'), span=node.span)
-    raise OrbitalSyntaxError('expected a query source: #model or (as #model alias)', node.span)
-
-
-def _query(p: Parser, form: SList, ctx: Context, _decorators) -> Query:
-    """
-    ``"(" "join" query-source { join-clause } "select" expression+ [ "where" expression ]
-    [ "group-by" expression+ ] [ "having" expression ] [ "order-by" ordering+ ]
-    [ "limit" expression ] [ "offset" expression ] ")"``
-    """
-    items = form.items
-    source = _query_source(p, items[1] if len(items) > 1 else None, form)
-    i = 2
-    joins: list[JoinClause] = []
-    while i < len(items) and _head_text(items[i]) == 'join':
-        clause = items[i]
-        if len(clause.items) != 4 or not _is_symbol(clause.items[2], 'on'):
-            raise OrbitalSyntaxError('malformed join clause; expected (join source on condition)', clause.span)
-        joins.append(JoinClause(_query_source(p, clause.items[1], clause),
-                                p.parse_expression(clause.items[3], ctx), span=clause.span))
-        i += 1
-    if i >= len(items) or not _is_symbol(items[i], 'select'):
-        raise OrbitalSyntaxError("query requires a 'select' clause after its sources", form.span)
-
-    # Split the rest into clauses: each runs until the next clause keyword at this level.
-    clauses: dict[str, tuple[Atom, list[SExpr]]] = {}
-    last_index = -1
-    current: Optional[list[SExpr]] = None
-    for node in items[i:]:
-        if _is_symbol(node) and node.text in _QUERY_CLAUSES:
-            index = _QUERY_CLAUSES.index(node.text)
-            if node.text in clauses:
-                raise OrbitalSyntaxError(f"duplicate '{node.text}' clause", node.span)
-            if index < last_index:
-                raise OrbitalSyntaxError(f"'{node.text}' clause is out of order; expected order: "
-                                         f"{' '.join(_QUERY_CLAUSES)}", node.span)
-            last_index = index
-            current = []
-            clauses[node.text] = (node, current)
-        else:
-            current.append(node)
-
-    def many(name: str) -> tuple[Node, ...]:
-        if name not in clauses:
-            return ()
-        keyword, nodes = clauses[name]
-        if not nodes:
-            raise OrbitalSyntaxError(f"'{name}' clause requires at least one expression", keyword.span)
-        return tuple(p.parse_expression(n, ctx) for n in nodes)
-
-    def one(name: str) -> Optional[Node]:
-        if name not in clauses:
-            return None
-        keyword, nodes = clauses[name]
-        if len(nodes) != 1:
-            raise OrbitalSyntaxError(f"'{name}' clause requires exactly one expression", keyword.span)
-        return p.parse_expression(nodes[0], ctx)
-
-    orderings: list[Ordering] = []
-    if 'order-by' in clauses:
-        keyword, nodes = clauses['order-by']
-        j = 0
-        while j < len(nodes):
-            node = nodes[j]
-            if _is_symbol(node) and node.text in ('asc', 'desc'):
-                raise OrbitalSyntaxError(f"'{node.text}' must follow an ordering expression", node.span)
-            expr = p.parse_expression(node, ctx)
-            direction = None
-            if j + 1 < len(nodes) and _is_symbol(nodes[j + 1]) and nodes[j + 1].text in ('asc', 'desc'):
-                direction = nodes[j + 1].text
-                j += 1
-            orderings.append(Ordering(expr, direction, span=node.span.merge(nodes[j].span)))
-            j += 1
-        if not orderings:
-            raise OrbitalSyntaxError("'order-by' clause requires at least one ordering", keyword.span)
-
-    return Query(source, tuple(joins), many('select'), one('where'), many('group-by'), one('having'),
-                 tuple(orderings), one('limit'), one('offset'), span=form.span)
-
-
-#: The Orbe ORM forms (sections 15-16): ``model``, ``extend``, ``field`` and the ``join`` query.
-#: A model body allows every type member plus ``field``.
-orbe_extension = Extension('orbe', requires=[CORE])
-orbe_extension.body('model', extends=['type'])
-orbe_extension.form('model', kind=FormKind.DECLARATION)(_model)
-orbe_extension.form('extend', kind=FormKind.DECLARATION)(_extend)
-orbe_extension.form('field', kind=FormKind.MEMBER, decoratable=True, bodies=['model'])(_field)
-orbe_extension.form('join')(_query)
-
 #: Extensions installed by :func:`default_registry`: objects or module paths.
-DEFAULT_EXTENSIONS: tuple[Union[Extension, str], ...] = (orbe_extension,)
+DEFAULT_EXTENSIONS: tuple[Union[Extension, str], ...] = ('orun.orbital.models',)
 
 
 def default_registry(extensions: Iterable[Union[Extension, str]] = ()) -> FormRegistry:
@@ -1465,27 +1331,18 @@ BUILTIN_FUNCTIONS = {
     'count': (1, 1),  # (count collection) -> int, nulls not counted
     'sum': (1, 1),  # (sum collection) -> int or Decimal, null when empty
     'avg': (1, 1),  # (avg collection) -> Decimal, null when empty
+    'print': (0, None),  # (print value...) -> null, writes a line to stdout
 }
 
 # Runtime helpers the compiler emits itself; not callable by name from Orbital code.
-# 'decimal' builds fractional literals; 'divide' implements '/' without producing floats.
-RUNTIME_HELPERS = frozenset({'decimal', 'divide'})
+# 'decimal' builds fractional literals; 'divide' implements '/' without producing floats;
+# 'object', 'property' and 'staticmethod' build the classes of compiled types.
+RUNTIME_HELPERS = frozenset({'decimal', 'divide', 'object', 'property', 'staticmethod'})
 
 
 def builtin_python_name(name: str) -> str:
     """Reserved Python name of an Orbital builtin: ``round`` -> ``__orbital_round__``."""
     return f"__orbital_{name.replace('-', '_')}__"
-
-
-_STATEMENT_FORMS = {
-    While: "'while' is a statement and has no expression form",
-    For: "'for' is a statement and has no expression form; use 'collect'",
-    Query: "'join' queries must be compiled by the ORM query compiler",
-    Function: 'declarations cannot be compiled as expressions',
-    TypeDefinition: 'declarations cannot be compiled as expressions',
-    ModelDefinition: 'declarations cannot be compiled as expressions',
-    ModelExtension: 'declarations cannot be compiled as expressions',
-}
 
 
 def python_name(name: str, span: Optional[Span] = None) -> str:
@@ -1502,7 +1359,7 @@ def python_name(name: str, span: Optional[Span] = None) -> str:
 
 
 def _locate(node: ast.AST, span: Optional[Span]) -> ast.AST:
-    if span is not None and isinstance(node, (ast.expr, ast.keyword, ast.arg)):
+    if span is not None and isinstance(node, (ast.expr, ast.stmt, ast.keyword, ast.arg)):
         node.lineno, node.col_offset = span.start.line, span.start.column - 1
         node.end_lineno, node.end_col_offset = span.end.line, span.end.column - 1
     return node
@@ -1515,7 +1372,7 @@ class _PythonExpressionCompiler:
     def compile(self, node: Node) -> ast.expr:
         method = getattr(self, f'visit_{type(node).__name__}', None)
         if method is None:
-            message = _STATEMENT_FORMS.get(type(node), f'{type(node).__name__} has no Python expression equivalent')
+            message = type(node).compile_error or f'{type(node).__name__} has no Python expression equivalent'
             raise OrbitalCompileError(message, node.span)
         return _locate(method(node), node.span)
 

@@ -5,7 +5,7 @@
 
 An extension adds new forms to Orbital without changing the parser. The [grammar](grammar.md) describes this as the language extension registry: the reader stays generic, and each module registers the semantic handlers for its own forms.
 
-The core language is itself an extension (`core`), and the Orbe ORM forms (`model`, `extend`, `field`, `join`) are installed the same way.
+The core language is itself an extension (`core`). The Orbe ORM forms (`model`, `extend`, `field`, `join`) are the `orun.orbital.models` extension, in `orun/orbital/models.py`: a complete example of an extension.
 
 ## Concepts
 
@@ -21,7 +21,7 @@ Built-in bodies:
 | Body | Defined by | Members |
 | --- | --- | --- |
 | `type` | `core` | `let`, `property`, `fn` (with `static`/`async`) |
-| `model` | `orbe` | everything in `type`, plus `field` |
+| `model` | `orun.orbital.models` | everything in `type`, plus `field` |
 
 A body can extend other bodies: it accepts their members too, including members added to them later by other extensions.
 
@@ -109,10 +109,32 @@ Parser helpers for handlers:
 | `parser.parse_named_arguments(nodes, ctx, form)` | `:name value` pairs, rejecting duplicates. |
 | `parser.parse_arguments(nodes, ctx, form)` | Positional arguments, then named arguments. |
 | `parser.parse_type(node, form)` | A type expression. |
+| `parser.parse_typed_header(form, what)` | The `name: type` after the head, as in `(field name: type ...)`. |
 | `parser.parse_parameters(node, ctx)` | A typed parameter list. |
 | `parser.expect_identifier(node, form, what)` | A simple name; reports `what` in the error. |
 
+Functions from `orun.orbital.parser` for inspecting reader nodes:
+
+| Function | Description |
+| --- | --- |
+| `is_symbol(node, text=None)` | Whether `node` is a symbol, optionally with the given text. |
+| `is_kind(node, TokenKind.X)` | Whether `node` is an atom of a token kind, such as `TokenKind.REFERENCE`. |
+| `head_text(node)` | The head of a list form when it is a simple name or operator, else `None`. |
+| `split_named(items)` | Splits arguments into the positional items and the `:name value` items after them. |
+
 Raise `OrbitalSyntaxError(message, node.span)` for malformed forms so the error points at the source.
+
+### Compiling
+
+If a node type has no Python expression form, set a `compile_error` class attribute on it. `compile_expression` then reports that message instead of a generic one:
+
+```python
+@dataclass(slots=True)
+class Menu(Node):
+    name: str
+    members: tuple
+    compile_error = 'declarations cannot be compiled as expressions'
+```
 
 ## Installing extensions
 
@@ -123,7 +145,7 @@ registry = default_registry(['acme.orbital.menus'])
 program = parse(source, 'sales.orb', registry=registry)
 ```
 
-- `default_registry(extensions)` installs the core language, the default extensions (`orbe`) and the given extensions, each as an object or a module path.
+- `default_registry(extensions)` installs the core language, the default extensions (`orun.orbital.models`) and the given extensions, each as an object or a module path.
 - `core_registry()` installs only the core language.
 - `registry.install(extension)` installs one more extension into an existing registry.
 

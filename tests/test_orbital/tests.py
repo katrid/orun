@@ -4,17 +4,22 @@ Tests for the Orbital language front end (orun/orbital).
 Pure unit tests: no settings, database or app registry are needed. Run them
 from the tests directory with the repository root on the path:
 
-    cd tests && PYTHONPATH=.. python -m unittest test_orbital.tests
+    cd tests && PYTHONPATH=.. python -m unittest discover -s test_orbital -t .
+
+The model forms (orun.orbital.models) are tested in test_models.py.
 
 Expected PostgreSQL results are hardcoded (taken from PostgreSQL's
 round(numeric, int) and aggregates), so no server is required.
 """
 import ast
+import contextlib
+import io
 import math
 from decimal import Decimal
 from unittest import TestCase
 
 from orun.orbital import math as orbital_math
+from orun.orbital import models
 from orun.orbital import parser as p
 from orun.orbital.runtime import BUILTINS, HELPERS, namespace
 
@@ -48,6 +53,42 @@ class TokenizeTests(TestCase):
         tokens = p.tokenize('42 12.50 "a\\nb\\u00e9" true false null')
         # numbers keep their source text; strings use JSON escapes
         self.assertEqual([t.value for t in tokens], ['42', '12.50', 'a\nb\u00e9', True, False, None])
+
+    def test_single_and_double_quoted_strings(self):
+        cases = {
+            '"Cliente"': 'Cliente',
+            "'Cliente'": 'Cliente',
+            '''"it's"''': "it's",  # the other quote needs no escape
+            """'say "hi"'""": 'say "hi"',
+            r"'it\'s'": "it's",  # \' is an escape in both kinds
+            r'''"it\'s"''': "it's",
+            r'''"say \"hi\""''': 'say "hi"',
+            r"'say \"hi\"'": 'say "hi"',
+            r"'a\nb\t\u00e9'": 'a\nb\t\u00e9',  # JSON escapes
+            r"'\ud83d\ude00'": '\U0001F600',  # surrogate pair
+            r"'\uD83D\uDE00'": '\U0001F600',  # hex digits in either case
+            r"'\ud800\udc00 \udbff\udfff'": '\U00010000 \U0010FFFF',  # first and last pairs
+            r"'\ud83d\ud83d\ude00'": '\ud83d\U0001F600',  # lone high surrogate, then a pair
+            r"'\ude00\ud83d'": '\ude00\ud83d',  # reversed: two lone surrogates, kept as is
+            r"'\ud7ff\udc00'": '\ud7ff\udc00',  # \ud7ff is not a high surrogate
+            r"'\\'": '\\',
+            r"'\\\''": "\\'",  # escaped backslash, then an escaped quote
+            r'''"\\'"''': "\\'",  # escaped backslash, then a plain quote
+            "''": '',
+            '""': '',
+        }
+        for source, value in cases.items():
+            with self.subTest(source=source):
+                tokens = p.tokenize(source)
+                self.assertEqual(len(tokens), 1)
+                self.assertEqual((tokens[0].kind, tokens[0].value, tokens[0].text), ('string', value, source))
+
+    def test_single_quotes_in_forms(self):
+        tokens = p.tokenize("(f 'a' :label 'Name' \"x\")")
+        self.assertEqual([(t.kind, t.value) for t in tokens if t.kind in ('string', 'keyword')],
+                         [('string', 'a'), ('keyword', 'label'), ('string', 'Name'), ('string', 'x')])
+        self.assertIs(evaluate("(= state 'draft')", state='draft'), True)
+        self.assertEqual(p.parse("(let label 'Pedidos')").body[0].value, p.Literal('string', 'Pedidos', "'Pedidos'"))
 
     def test_symbols_and_paths(self):
         self.assertEqual(self.kinds('customer-name self->total Partner.get event.next a-b->c x-1'), [
@@ -90,6 +131,12 @@ class TokenizeTests(TestCase):
         cases = {
             '"abc': 'unterminated',
             '"a\\q"': 'JSON',
+            "'abc": 'unterminated',
+            "'abc\"": 'unterminated',  # the other quote does not close it
+            "'\\'": 'unterminated',  # \' is escaped, so nothing closes it
+            "'a\\q'": 'JSON',
+            "'line\nbreak'": 'unterminated',  # newlines must be escaped
+            "'x'y": 'delimiter',
             '12abc': 'delimiter',
             '"a"b': 'delimiter',
             '1.2.3': 'delimiter',
@@ -147,6 +194,7 @@ class ReaderTests(TestCase):
 # ---------------------------------------------------------------------------
 
 # Examples from docs/orbital/grammar.md (wrapped in a function where they use return/await).
+# The model, extend and join examples are in test_models.py.
 GRAMMAR_EXAMPLES = [
     '42 -12 12.50 "Cliente" true null customer-name #res-partner self->total Partner.get event.next',
     '(fn add (a: int b: int): int\n    (return (+ a b)))',
@@ -172,32 +220,6 @@ GRAMMAR_EXAMPLES = [
     '(type Line (property total: decimal\n    (get (=> (* self->quantity self->price)))))',
     '(@transaction)\n(fn approve ()\n    (set self->state "approved"))\n\n'
     '(@event)\n(fn confirm ()\n    (set self->state "confirmed"))',
-    '(model res-partner\n    (let title "Parceiros")\n    (field name: string)\n    (field active: bool true))',
-    '''(model sale-order
-    (let title "Pedidos de venda")
-
-    (field number: string)
-    (field customer: #res-partner)
-    (field total: (decimal 15 2) 0)
-    (field state: string "draft")
-
-    (@transaction)
-    (fn approve ()
-        (set self->state "approved"))
-
-    (fn requires-approval (): bool
-        (return (> self->total 1000))))''',
-    '''(extend #res-partner
-    (field credit-limit: decimal 0)
-
-    (fn has-credit (): bool
-        (return (> self->credit-limit 0))))''',
-    '''(join (as #sale-order o)
-    (join (as #res-partner p) on (= o.customer p.id))
-    select o.number p.name o.total
-    where (> o.total 0)
-    order-by o.total desc
-    limit 100)''',
 ]
 
 
@@ -288,43 +310,6 @@ class ParserTests(TestCase):
         self.assertIsNone(total.initializer)
         self.assertEqual((total.getter.kind, total.setter.kind), ('get', 'set'))
 
-    def test_model(self):
-        model = self.parse_one(GRAMMAR_EXAMPLES[24])
-        self.assertIsInstance(model, p.ModelDefinition)
-        self.assertEqual(model.name, 'sale-order')
-        kinds = [type(m).__name__ for m in model.members]
-        self.assertEqual(kinds, ['Let', 'Field', 'Field', 'Field', 'Field', 'Function', 'Function'])
-        total = model.members[3]
-        self.assertEqual(total.type, p.TypeApply('decimal', (p.Literal('integer', '15', '15'),
-                                                             p.Literal('integer', '2', '2'))))
-        self.assertEqual(total.default, p.Literal('integer', '0', '0'))
-        self.assertEqual(model.members[5].decorators[0].name, 'transaction')
-
-    def test_field_metadata(self):
-        model = self.parse_one('(model m (field customer: #res-partner :required true :label "Customer"))')
-        self.assertEqual([kw.name for kw in model.members[0].kwargs], ['required', 'label'])
-
-    def test_extend(self):
-        ext = self.parse_one(GRAMMAR_EXAMPLES[25])
-        self.assertEqual(ext.reference, p.Reference('res-partner'))
-        self.assertEqual([type(m).__name__ for m in ext.members], ['Field', 'Function'])
-
-    def test_query(self):
-        q = self.parse_one('(join (as #sale-order o)\n'
-                           '    (join (as #res-partner p) on (= o.customer p.id))\n'
-                           '    select o.number p.name\n'
-                           '    where (> o.total 0)\n'
-                           '    group-by o.number p.name\n'
-                           '    having (> (count o.id) 1)\n'
-                           '    order-by o.total desc o.number\n'
-                           '    limit 100 offset 10)')
-        self.assertEqual((q.source.reference.name, q.source.alias), ('sale-order', 'o'))
-        self.assertEqual(q.joins[0].source.alias, 'p')
-        self.assertEqual(len(q.select), 2)
-        self.assertEqual(len(q.group_by), 2)
-        self.assertEqual([o.direction for o in q.order_by], ['desc', None])
-        self.assertEqual((q.limit.value, q.offset.value), ('100', '10'))
-
     def test_errors(self):
         cases = [
             ('(fn f (a) 1)', 'type annotation'),
@@ -345,24 +330,14 @@ class ParserTests(TestCase):
             ('(f :a 1 :a 2)', 'duplicate named'),
             ('(f :a)', 'has no value'),
             ('(@event) (let x 1)', 'decorators cannot be applied'),
-            ('(@event) (model m)', 'decorators cannot be applied'),
             ('(@event)', 'not followed'),
-            ('(field x: int)', 'only valid inside a model body'),
             ('(property x: int)', 'only valid inside a type or model'),
-            ('(type T (field x: int))', 'not a valid member'),
             ('(type T (property x: int 1 2))', 'single initializer'),
             ('(type T (property x: int (get (=> 1)) (get (=> 2))))', 'duplicate'),
             ('(type T (property x: int (get 1)))', 'must wrap a lambda'),
-            ('(model m (field x))', 'type annotation'),
-            ('(model m (field x: int 1 2))', 'single default'),
-            ('(extend res-partner)', 'model reference'),
             ('(f (fn g () 1))', 'not as an expression'),
             ('(collect (a in xs) 1 2)', 'exactly one result'),
             ('(for x 1)', 'iteration binding'),
-            ('(join #a where x select y)', "'select' clause"),
-            ('(join #a select y limit 1 where x)', 'out of order'),
-            ('(join #a select y where a where b)', "duplicate 'where'"),
-            ('(join #a select y order-by desc)', 'must follow an ordering'),
             ('(#res-partner 1)', 'call head'),
             ('(1 2)', 'call head'),
             ('()', 'empty list'),
@@ -422,10 +397,10 @@ class ExtensionTests(TestCase):
         return p.default_registry(extensions)
 
     def test_default_extensions(self):
-        self.assertEqual(p.default_registry().extensions, ('core', 'orbe'))
+        self.assertEqual(p.default_registry().extensions, ('core', 'orun.orbital.models'))
         self.assertEqual(p.core_registry().extensions, ('core',))
         self.assertEqual(p.core_registry().get('let').owner, 'core')
-        self.assertEqual(p.default_registry().get('model').owner, 'orbe')
+        self.assertEqual(p.default_registry().get('model').owner, 'orun.orbital.models')
 
     def test_core_bodies(self):
         registry = p.default_registry()
@@ -490,7 +465,7 @@ class ExtensionTests(TestCase):
 
         clash_body = p.Extension('clash-body')
         clash_body.body('model')
-        with self.assertRaisesRegex(ValueError, "body 'model' is already defined by extension 'orbe'"):
+        with self.assertRaisesRegex(ValueError, "body 'model' is already defined by extension 'orun.orbital.models'"):
             p.default_registry().install(clash_body)
 
     def test_install_is_atomic(self):
@@ -517,7 +492,7 @@ class ExtensionTests(TestCase):
 
     def test_body_inheritance_is_live(self):
         # A member allowed in 'type' after 'model' was defined is allowed in models too.
-        extension = p.Extension('late-member', requires=['orbe'])
+        extension = p.Extension('late-member', requires=['orun.orbital.models'])
         extension.form('note', kind=p.FormKind.MEMBER, bodies=['type'])(
             lambda parser, form, ctx, decorators: p.Literal('string', 'note', '"note"'))
         registry = p.default_registry([extension])
@@ -548,7 +523,7 @@ class ExtensionTests(TestCase):
     def test_extension_heads(self):
         from test_orbital import sample_extension
         self.assertEqual(sample_extension.extension.heads, ('menu', 'item'))
-        self.assertEqual(p.orbe_extension.heads, ('model', 'extend', 'field', 'join'))
+        self.assertEqual(models.extension.heads, ('model', 'extend', 'field', 'join'))
 
 
 # ---------------------------------------------------------------------------
@@ -808,6 +783,31 @@ class RoundTests(TestCase):
                          Decimal('59.97'))
         self.assertEqual(str(evaluate('(round (* self->total 0.05) 2)', self=Record(total=Decimal('1500.00')))),
                          '75.00')
+
+
+class PrintTests(TestCase):
+    def output(self, source, **names):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            result = evaluate(source, **names)
+        return buffer.getvalue(), result
+
+    def test_values_separated_by_spaces(self):
+        self.assertEqual(self.output('(print "Total:" 12.50 3)'), ('Total: 12.50 3\n', None))
+
+    def test_orbital_spelling(self):
+        self.assertEqual(self.output('(print true false null)')[0], 'true false null\n')
+        self.assertEqual(self.output(r"""(print 'it\'s' "x")""")[0], "it's x\n")  # strings print unquoted
+
+    def test_empty_line(self):
+        self.assertEqual(self.output('(print)')[0], '\n')
+
+    def test_expressions(self):
+        self.assertEqual(self.output('(print (round (/ 0.2 3) 2) (= 1 1))')[0], '0.07 true\n')
+
+    def test_no_named_arguments(self):
+        with self.assertRaisesRegex(p.OrbitalCompileError, "builtin 'print' does not accept named arguments"):
+            p.compile_expression('(print "x" :end "")')
 
 
 class DivideTests(TestCase):
