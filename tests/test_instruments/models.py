@@ -23,6 +23,11 @@ class ChildInstrumentedModel(InstrumentedModel):
 
 
 class NewModel(models.Model):
+    title = models.CharField(64, required=True)
+    quantity = models.IntegerField(null=False)
+    enabled = models.BooleanField(default=False)
+    note = models.CharField(64)
+
     class Meta:
         log_changes = False
 
