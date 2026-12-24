@@ -135,7 +135,8 @@ The following productions specify the semantic grammar of recognized core forms.
 ```ebnf
 program         = { declaration | expression } ;
 declaration     = decorated-function | decorated-type
-                | model-definition | model-extension ;
+                | model-definition | model-extension
+                | root-rule-definition ;
 
 expression      = literal | path | reference
                 | binding | assignment | conditional | return-expression
@@ -568,6 +569,30 @@ Semantics:
 
 The direct `model` declaration is the newly adopted architectural syntax. The original v0.1 parser does not yet implement it as a dedicated declaration form.
 
+### Root-level model rules
+
+At file scope, a `rule` declaration must qualify the rule name with its model name.
+
+```lisp
+(rule <model-name>.<rule-name> ...body)
+```
+
+```ebnf
+root-rule-definition = "(", "rule", qualified-rule-name, rule-body, ")" ;
+qualified-rule-name  = identifier, ".", identifier ;
+rule-body            = sexpr, { sexpr } ;
+```
+
+The qualified name is a single symbol. Its first identifier is the canonical model name and its second is the local rule name. Write the two identifiers together with exactly one dot and no `#` prefix.
+
+```lisp
+(rule sale-order.validate-total ...body)  ; valid at file scope
+(rule validate-total ...body)             ; missing model name
+(rule #sale-order.validate-total ...body) ; invalid reference prefix
+```
+
+Here `...body` stands for the rule body. The registered rule handler validates its contents. This qualification requirement applies only at file scope.
+
 ## 16. Optional Orbe query grammar
 
 Querying registered models is a programming operation, not a declarative ERP resource. The following is the existing v0.1 query syntax; it is an ORM-provided semantic form, not a requirement for the generic reader.
@@ -612,6 +637,7 @@ The compiler, not the generic reader, should enforce:
 - Registered form schemas and callable signatures.
 - Type and assignment compatibility.
 - Model/resource reference resolution.
+- Qualification of root-level rule names and resolution of the model against the ORM registry.
 - Context restrictions for `return` and `await`.
 - Duplicate names, parameters and keyword arguments.
 - Decorator target compatibility.
@@ -627,6 +653,7 @@ A valid grammar or Python AST is not a security boundary. Only the authorized co
 | `let`, `set`, `if`, `return`, `fn`, `=>` | v0.1 syntactic baseline |
 | `type`, `property`, `extend` | v0.1 syntactic baseline |
 | Direct `model` and ORM `field` definitions | Newly adopted; compiler support required |
+| Root-level `rule` declarations | Qualified names required at file scope |
 | Modular semantic definition registry | Architectural direction; implementation required |
 | Static/async functions and parameterized types | v0.1 syntax; runtime contracts require validation |
 | `for`, `while`, `collect` | Provisional v0.1 syntax |
