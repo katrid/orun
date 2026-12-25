@@ -49,9 +49,7 @@ for a filter condition or a `ProviderFolder` for a named provider.
 See the [system folder example](folders.md#system-folders).
 
 `Model.Admin.categories` identifies the relationships available
-for shared classification. `Model.Admin.personal_folders` controls whether
-the screen offers private organization. The category and personal folder settings remain proposals.
+for shared classification.
 
 Only definitions and configuration belong on the instrument. Category values,
-draft contents, personal folders and record memberships live in their
-respective data stores. See [Folder metadata and behavior](folders.md).
+category memberships and draft contents live in their respective data stores. See [Folder metadata and behavior](folders.md).
