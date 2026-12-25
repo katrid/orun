@@ -8,11 +8,11 @@ class ModelEvent(Event):
 
 
 class MigrationEvent(Event):
-    @property
-    def created_models(self) -> list[type[Model]]:
-        if self.sender is not None:
-            return self.sender
-        return (self.kwargs or {}).get('created_models', [])
+    created_models: list[type[Model]]
+
+    async def dispatch(self, created_models: list[type[Model]]) -> None:
+        self.created_models = created_models
+        await super().dispatch()
 
 
 post_migrate = MigrationEvent('orun.models.post_migrate')
