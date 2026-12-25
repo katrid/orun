@@ -1,14 +1,16 @@
-# Event registration and listeners
+# Event registration, listeners and dispatch
 
 **Proposed API.** The current [event module](../orun/events.py) supports
 `add_listener()` and asynchronous dispatch. This page specifies the registry
-and decorator behavior for Python and Orbital.
+and decorator behavior for Python and Orbital, including the two public
+ways to dispatch an event.
 
 | API | Responsibility |
 | --- | --- |
 | `register_event(name, event_class, *, override=False)` | Create and register an instance of the supplied event class. |
 | `@event` or `@event('model.delete', event_type=ModelEvent)` | Bind a method by function name or explicit name, optionally specifying the event class. |
 | `@model_delete` | Subscribe a listener to an existing event instance. |
+| `dispatch_event(name, sender, *args, **kwargs)` | Notify listeners by event name without calling a decorated method. |
 
 ## Register an event
 
@@ -140,6 +142,36 @@ use `@event_registry['model.delete']` to subscribe to the same instance.
 Listeners follow the existing coroutine requirement. Use `add_listener()`
 directly for options such as `weak=True` or `once=True`.
 
-The publisher calls `await model_delete.dispatch(record)` to notify listeners.
-The example illustrates the proposed contract. Registering an event alone
-does not connect it to ORM deletion.
+## Dispatch an event
+
+Use one of the following two paths for each occurrence. Both deliver the
+same sender to listeners registered under the same event name.
+
+### 1. Call the decorated method
+
+```python
+record.delete()
+```
+
+For the decorated `delete` method above, the wrapper runs the method and
+automatically dispatches `model.delete`. The receiver (`self`) becomes
+`event.sender`. The wrapper forwards the remaining positional and keyword
+arguments to the event. Callers use the method's normal calling convention.
+
+### 2. Call `dispatch_event` explicitly
+
+```python
+from orun.events import dispatch_event
+
+async def notify_deleted(record):
+    await dispatch_event('model.delete', record)
+```
+
+Use `dispatch_event(name, sender, *args, **kwargs)` when another code path
+performs the operation. The helper looks up the registered event by its
+exact name and dispatches it with the supplied sender and arguments.
+Here, listeners receive `record` as `event.sender`. The helper only
+notifies listeners. It never calls `record.delete()` or deletes a row.
+
+Calling the helper for the same deletion already dispatched by the
+decorated method would notify listeners twice.
