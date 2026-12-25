@@ -92,7 +92,7 @@ Hyphens are part of names (`credit-limit`); subtraction is the standalone operat
         item.total))
 ```
 
-Operators are prefix: `+ - * / %`, `= != < <= > >=`, `and or not`. `=` compares; `set` assigns. Reassigning a `const` is a compile error (see [grammar.md](grammar.md) §6). `/` never yields a float: `(/ 1 4)` is `0.25`.
+Operators are prefix: `+ - * / %`, `= != < <= > >=`, `and or not`, `in`. `=` compares; `set` assigns. Reassigning a `const` is a compile error (see [grammar.md](grammar.md) §6). `/` never yields a float: `(/ 1 4)` is `0.25`.
 
 ### Functions and lambdas
 
@@ -253,6 +253,7 @@ Extensions add parsing. Compiling their nodes and their runtime behaviour belong
 | [classes.md](classes.md) | Declaring dataclasses with `type` and regular classes with `class` |
 | [models.md](models.md) | Extending registered models and adding fields and methods |
 | [async.md](async.md) | `async fn` and `await` |
+| [context-managers.md](context-managers.md) | `with` and `async with` |
 | [math.md](math.md) | Numbers, division and math builtins |
 | [console.md](console.md) | `print` and console output |
 | [python.md](python.md) | Importing `.orb` files and the Python mapping |

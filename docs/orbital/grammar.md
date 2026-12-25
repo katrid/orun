@@ -141,7 +141,7 @@ declaration     = decorated-function | decorated-type | decorated-class
 expression      = literal | path | reference
                 | binding | constant | assignment | conditional | return-expression
                 | lambda | await-expression | while-expression
-                | for-expression | collect-expression | call ;
+                | for-expression | collect-expression | with-expression | membership | call ;
 
 call            = "(", call-head, { expression },
                   { named-argument }, ")" ;
@@ -232,7 +232,7 @@ Constants can also be members of a type or class:
 Constant rules:
 
 - The check is at compile time only. A constant compiles to an ordinary Python variable, so Python code can still change it.
-- A module, a function, a lambda and a type or class body each have their own scope. `if`, `while`, `for` and `collect` do not, so a constant can be defined only once across the branches of an `if`.
+- A module, a function, a lambda and a type or class body each have their own scope. `if`, `while`, `for`, `collect` and `with` do not, so a constant can be defined only once across the branches of an `if`.
 - An inner scope can reuse the name for its own `let`, `const` or parameter. `set` without such a definition refers to the outer constant and is rejected, even if the constant is defined later in the file.
 - For members, the compiler checks `(set self.tax-rate ...)` inside the type or class and `(set Invoice.tax-rate ...)`. This includes constants inherited from a type or class in the same file. A descendant can redefine an inherited constant. It does not detect assignment through another variable, such as `(set invoice.tax-rate ...)`.
 - Only the binding is constant. If the value is an object, its members can still be assigned.
@@ -264,6 +264,35 @@ Operators use prefix notation. The following operand arities are proposed semant
 ```
 
 Use `=` as the canonical comparison operator, not assignment. The historical lexer also accepts `==`; its status as a supported alias is pending.
+
+### Membership
+
+```ebnf
+membership      = "(", "in", expression, expression, ")" ;
+```
+
+`(in value container)` evaluates both operands once, from left to right, and returns a `bool` with the same result as Python's `value in container`. Use `(not (in value container))` for Python's `value not in container`.
+
+```lisp
+; Assume states contains "draft" and "approved".
+(in "draft" states)             ; true
+(not (in "cancelled" states))   ; true
+
+; Assume fields maps the single key "state" to "draft".
+(in "state" fields)             ; true
+(in "draft" fields)             ; false
+
+(in "bit" "orbital")            ; true
+(in "Bit" "orbital")            ; false
+(in "" "orbital")               ; true
+```
+
+- Lists and tuples match elements by identity or equality. Sets use Python's set membership rules. Dictionaries test keys by default.
+- Strings test for a case-sensitive substring. The empty string occurs in every string.
+- For custom containers, follow Python's membership protocol. Use `__contains__` when defined, otherwise try iteration, then indexed access via `__getitem__` starting at zero. An iterator advances through the first match or until exhaustion.
+- Propagate membership errors. For example, `(in 1 "123")` and `(in "draft" null)` raise `TypeError`.
+
+The reader treats `in` as a symbol. In expression head position it requires exactly two positional operands. In `(for (item in items) ...)` and `collect`, it remains the binding separator described in §12.
 
 ### Logical operations
 
@@ -521,6 +550,48 @@ collect-expression = "(", "collect", iteration-binding,
 ```
 
 The proposed semantics are iteration over authorized iterable values, optional filtering and collection of result values. A loop must execute within runtime limits. Multiple bindings are recognized by the baseline parser, but the precise nesting/evaluation order is not yet finalized.
+
+### Context managers
+
+Use `with` to run a body under one or more context managers. The first parenthesized group lists the managers. Each expression can be followed by `as` and an assignment target. Whitespace separates managers.
+
+```ebnf
+with-expression = "(", [ "async" ], "with", "(", with-item, { with-item }, ")",
+                  expression, { expression }, ")" ;
+with-item       = expression, [ "as", path ] ;
+```
+
+For example, assume the host provides a lock and a report manager. Python's `with open_report() as report:` becomes:
+
+```lisp
+(with ((open-report) as report)
+    (report.write header)
+    (report.write rows))
+```
+
+Omit `as` when the body does not need the entry result. Combine managers in the same group to hold the lock until the report closes.
+
+```lisp
+(with (lock)
+    (refresh-cache))
+
+(with (lock (open-report) as report)
+    (report.write rows))
+```
+
+Follow [Python's context manager protocol](https://docs.python.org/3/reference/compound_stmts.html#the-with-statement).
+
+1. Evaluate each manager expression once, from left to right. Call `__enter__()` and assign its return value to the optional target before evaluating the next manager. A name bound by `as` remains in the surrounding scope. Existing assignment restrictions apply.
+2. Run the body in order. Multiple managers behave like nested `with` forms. Call `__exit__` in reverse order for every manager whose entry succeeded, even if binding a target or entering a later manager fails.
+3. On normal completion or early `return`, pass three `null` arguments to `__exit__`. On an exception, pass its type, value and traceback. A truthy exit result suppresses the exception. Otherwise it propagates. Each outer manager sees the outcome after the inner manager exits.
+
+Inside an `async fn`, use `async with` to await `__aenter__()` and `__aexit__()` under the same rules. Plain `with` always uses the synchronous protocol.
+
+```lisp
+(async fn fetch-orders ()
+    (async with ((open-session) as session)
+        (return (await (session.fetch-orders)))))
+```
 
 ## 13. Member access and resource references
 
