@@ -12,9 +12,17 @@ share a visual hierarchy but have different owners and write behavior.
 
 ## System folders
 
-Use one ordered collection per model. Resolve it into a registry indexed by
-stable folder keys when preparing the model. Actions reuse this registry.
-Views can control placement and visibility without repeating queries.
+The proposed module `erp.admin.folders` defines the `Folder` class and the
+`folder` decorator function. Each model owns its system folder registry
+through its Admin instrument. Actions reuse that registry and views control
+placement and visibility.
+
+### The Folder class
+
+A `Folder` instance describes one system folder. It holds the metadata
+needed to display the entry and determine what happens when a user selects
+it. For example, Inactive describes a filter, while Drafts identifies a
+provider. Neither instance holds query results or a user's selection.
 
 | Proposed metadata | Meaning |
 | --- | --- |
@@ -29,6 +37,32 @@ For the initial design, each entry selects exactly one of filter, provider
 or children. Reject duplicate keys, unresolved providers and invalid field
 references during model preparation. Report the model and offending key.
 Use declaration order for display. Disable drops by default.
+
+### The folder decorator and registry
+
+The `folder` function is a decorator that registers a `Folder` instance
+in the target model's `Model.Admin.folders` dictionary. Its type is
+`dict[str, Folder]`. The dictionary itself is the registry.
+
+| Registry element | Contract |
+| --- | --- |
+| Owner | The target model's Admin instrument |
+| Key | The folder's stable string identifier, independent of its translated caption |
+| Value | The corresponding `Folder` instance |
+| Order | Dictionary insertion order determines the default display order |
+
+For example, registering Inactive under the key `inactive` lets every
+action for that model retrieve the same definition by key. A second model
+can reuse that key for its own definition. Within one model, a duplicate
+registration must report a conflict and preserve the original entry.
+
+A model that inherits folders must have its own dictionary before additional
+registrations are applied. Registering a folder on a child must leave the
+parent and sibling registries unchanged. Category values and personal folders
+are loaded separately and never registered by this decorator.
+
+The decorator's call signature and the role of the decorated callable
+remain open for API review.
 
 ### Example decisions for a customer list
 
