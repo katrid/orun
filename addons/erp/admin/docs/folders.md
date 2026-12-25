@@ -24,19 +24,24 @@ In this example, `Customer` inherits a `region` foreign key.
 from erp.admin.folders import CategoryFolder, FilterFolder, ProviderFolder
 
 
+class StarredProvider:
+    def get_queryset(self):
+        ...
+
+
 class Customer(AncestorModel):
     class Admin(AncestorModel.Admin):
         class Folders(AncestorModel.Admin.Folders):
             @classmethod
-            def active(self):
+            def active(cls):
                 return FilterFolder(['=', 'active', True])
 
             @classmethod
-            def starred(self):
-                return ProviderFolder('starred')
+            def starred(cls):
+                return ProviderFolder(StarredProvider)
 
             @classmethod
-            def regions(self):
+            def regions(cls):
                 return CategoryFolder('region')
 ```
 
@@ -44,25 +49,27 @@ class Customer(AncestorModel):
 
 - Use `FilterFolder` when a condition on the action's records defines the
   folder. Here, `active()` selects customers whose `active` field is true.
-- Use `ProviderFolder` when a registered provider determines which records
-  to show. Here, `starred()` names the provider that resolves the current
-  user's starred customers.
+- Use `ProviderFolder` when a provider class determines which records
+  to show. Pass the class itself, as in `ProviderFolder(StarredProvider)`.
 - Use `CategoryFolder` to group records by an existing relationship.
   Here, `regions()` identifies the `region` field. The action builds the
   tree from accessible regions and filters customers by the selected region.
 
 ### Provider classes
 
-Implement each complex provider as a separate class. The folder method
-only names the registered provider. For example, `starred()` returns
-`ProviderFolder('starred')`. When the user opens Starred, the action
-resolves `'starred'` to its provider. The provider class loads the current
-user's starred customers within the action's scope and permissions.
+Implement each complex provider as a separate class with an instance
+method named `get_queryset(self)`. The folder method only returns metadata
+that references the class. It must leave instantiation and query execution
+to the framework.
 
-The [draft provider](#drafts-and-pseudo-records) is another example.
-Its class handles draft lookup and JSON decoding. The folder method
-only returns `ProviderFolder('drafts')` when the provider is registered
-under `'drafts'`.
+In the example, `starred` is the folder key. When the user opens Starred,
+the framework calls `get_queryset()` on a `StarredProvider` instance to
+obtain the current user's starred customers within the action's scope
+and permissions.
+
+For [drafts](#drafts-and-pseudo-records), a folder method could return
+`ProviderFolder(DraftProvider)`. The `DraftProvider` class handles draft
+lookup and JSON decoding.
 
 ### Inheritance and display
 
@@ -73,7 +80,7 @@ the translated caption. Adding a folder to a child model must leave its
 parent and siblings unchanged.
 
 During model preparation, check for duplicate keys, invalid field references
-and unresolved providers. Report the model and folder key for each error.
+and invalid provider classes. Report the model and folder key for each error.
 Use declaration order for display. Folders can have a localized caption,
 an optional icon and an explicit server-side drop operation. Disable drops
 by default.
@@ -84,7 +91,7 @@ by default.
 | --- | --- | --- |
 | Active | Active customers | Default selection |
 | Inactive | Inactive customers | Replaces the active selection |
-| Starred | Customers starred by the current user | Uses the `starred` provider |
+| Starred | Customers starred by the current user | Uses `StarredProvider` |
 | Drafts | Accessible customer drafts | Opens a draft editor |
 | Deleted | Recoverable customer records | Offer only when a recovery provider exists |
 
@@ -140,8 +147,8 @@ shared business data.
 
 ## Review scenarios
 
-- Calling `starred()` returns `ProviderFolder` metadata without loading
-  starred records or invoking the provider.
+- Calling `starred()` returns `ProviderFolder(StarredProvider)` without
+  instantiating the provider or calling `get_queryset()`.
 - A user opens Inactive from Customers and sees no suppliers.
 - A saved draft with a missing required field reopens for editing. Promotion
   fails validation and leaves the draft intact.
