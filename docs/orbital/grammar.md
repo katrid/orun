@@ -325,9 +325,27 @@ Type constructors must be registered and validate their argument counts and valu
 
 ```lisp
 (typeof total)
+(isinstance customer Customer)
+(isinstance customer #res-partner)
+(issubclass SpecialCustomer Customer)
 ```
 
 `typeof` accepts one expression. Its exact runtime result representation depends on the type system.
+
+The following core builtin calls test runtime type relationships:
+
+```ebnf
+instance-test = "(", "isinstance", expression, expression, ")" ;
+subclass-test = "(", "issubclass", expression, expression, ")" ;
+```
+
+- `isinstance` returns `bool`: true when the first argument is an instance of the class supplied as the second argument, including instances of subclasses; otherwise false.
+- `issubclass` returns `bool`: true when the first argument is a subclass of the second argument, including the same class; otherwise false.
+- The class arguments are runtime expressions that must resolve to authorized class objects. A registered model reference may be used as a class argument when the ORM resolves it to a model class.
+- Both builtins require exactly two positional arguments. Strings naming classes, parameterized type expressions, tuples or unions of classes are not accepted as class arguments by this contract.
+- An invalid class argument is an error, not a false result.
+
+These are reserved core builtin names. They use the ordinary call syntax and are validated by the semantic compiler and runtime rather than introducing special reader forms. Their Python-compatible semantics and implementation requirements are defined in [Runtime](runtime.md#runtime-type-checks). Both builtins are specified; compiler and runtime support is pending.
 
 ## 10. Functions
 
@@ -808,6 +826,7 @@ A valid grammar or Python AST is not a security boundary. Only the authorized co
 | Implicit `cls`, `(@classmethod)` and `(@staticmethod)` | Specified in §10, compiler support pending |
 | Static/async functions | Implemented; see [Async functions](async.md) |
 | Parameterized types | v0.1 syntax; runtime contracts require validation |
+| `isinstance`, `issubclass` | Specified in §9; compiler and runtime support pending; see [Runtime](runtime.md#runtime-type-checks) |
 | `for`, `while`, `collect` | Provisional v0.1 syntax |
 | Query syntax | v0.1 syntax; ORM compiler required |
 | Operator contracts, exact result types, block expressions | Further semantic decisions required |
