@@ -54,6 +54,11 @@ They must never load records or execute provider logic.
 - `CategoryFolder` identifies an existing `ForeignKey` or `ManyToManyField`
   used for shared classification.
 
+Set the [display name](folders.md#display-names) on the returned object,
+for example `ProviderFolder(StarredProvider, name=gettext('Starred'))`.
+If omitted, the label defaults to a readable version of the method name.
+The method name always serves as the folder key.
+
 Implement complex providers as [separate classes](folders.md#provider-classes)
 with a `get_queryset(self)` method.
 See the [example](folders.md#system-folders) and
