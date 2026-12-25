@@ -10,6 +10,8 @@ ways to dispatch an event.
 | `register_event(name, event_class, *, override=False)` | Create and register an instance of the supplied event class. |
 | `@event` or `@event('model.delete', event_type=ModelEvent)` | Bind a method by function name or explicit name, optionally specifying the event class. |
 | `@model_delete` | Subscribe a listener to an existing event instance. |
+| `@before(name)` | Register a handler before the decorated method executes. |
+| `@after(name)` | Register a handler after the decorated method completes successfully. |
 | `dispatch_event(name, sender, *args, **kwargs)` | Notify listeners by event name without calling a decorated method. |
 
 ## Register an event
@@ -142,6 +144,62 @@ use `@event_registry['model.delete']` to subscribe to the same instance.
 Listeners follow the existing coroutine requirement. Use `add_listener()`
 directly for options such as `weak=True` or `once=True`.
 
+## Before and after handlers
+
+An evented method provides two execution phases. Use `@before(name)` and
+`@after(name)` to subscribe to those phases from any module.
+
+Both decorators look up the same `Event` instance by its exact name in
+`event_registry`. Register the specialized event before adding phase
+handlers. Each instance maintains separate collections for the two phases.
+
+```python
+class Event:
+    before_listeners: list[Callable]
+    after_listeners: list[Callable]
+```
+
+These collections belong to each event instance. The decorators add the
+function to the corresponding collection and return the original function.
+
+```python
+from orun.events import before, after
+
+@before('model.delete')
+def validate_deletion(event: ModelEvent):
+    record = event.record
+    ...
+
+@after('model.delete')
+def cleanup_folder_records(event: ModelEvent):
+    record = event.record
+    ...
+```
+
+Both handlers receive the event using its registered type. In this proposed
+model event contract, `ModelEvent.record` exposes the same model instance
+as `event.sender`.
+
+The decorated method executes between the phases.
+
+```mermaid
+flowchart TD
+    A["Call decorated method"] --> B["Before handlers"]
+    B --> C["Original method"]
+    C --> D["After handlers"]
+    D --> E["Return method result"]
+```
+
+A failing before handler prevents the original method from executing.
+After handlers run only if the original method completes successfully.
+The decorated call preserves the original method's return value when
+all handlers complete successfully.
+
+The synchronous and asynchronous handler execution mechanism and the
+placement of ordinary broadcast listeners relative to these phases remain
+to be specified. The override restriction also applies when an event
+already has before or after handlers.
+
 ## Dispatch an event
 
 Use one of the following two paths for each occurrence. Both deliver the
@@ -153,8 +211,9 @@ same sender to listeners registered under the same event name.
 record.delete()
 ```
 
-For the decorated `delete` method above, the wrapper runs the method and
-automatically dispatches `model.delete`. The receiver (`self`) becomes
+For the decorated `delete` method above, the wrapper dispatches
+`model.delete` around the original method using the before and after
+phases. The receiver (`self`) becomes
 `event.sender`. The wrapper forwards the remaining positional and keyword
 arguments to the event. Callers use the method's normal calling convention.
 
@@ -175,3 +234,6 @@ notifies listeners. It never calls `record.delete()` or deletes a row.
 
 Calling the helper for the same deletion already dispatched by the
 decorated method would notify listeners twice.
+
+The phase semantics of explicit dispatch remain open. This path has no
+original method between the before and after phases.
