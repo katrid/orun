@@ -43,11 +43,14 @@ The instrument integration below is proposed for `erp.admin`.
 
 ## Folder metadata
 
-The proposed `Model.Admin.folders` collection holds ordered system folder
-definitions. `Model.Admin.categories` identifies the relationships available
+The proposed `Model.Admin.folders` registry is a per-model dictionary of
+type `dict[str, Folder]`. The [folder decorator](folders.md#the-folder-decorator-and-registry)
+from `erp.admin.folders` registers each `Folder` instance under its stable
+string key. Actions read these definitions from the same registry.
+
+`Model.Admin.categories` identifies the relationships available
 for shared classification. `Model.Admin.personal_folders` controls whether
-the screen offers private organization. These names describe the proposed
-Python API and are subject to review.
+the screen offers private organization. The category and personal folder settings remain proposals.
 
 Only definitions and configuration belong on the instrument. Category values,
 draft contents, personal folders and record memberships live in their
