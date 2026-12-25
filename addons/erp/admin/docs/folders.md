@@ -8,8 +8,16 @@ model can reuse filters, providers and relationship-based categories.
 
 Declare system folders in a nested `Folders` class inside the model's
 `Admin` class. Inherit from `AncestorModel.Admin.Folders` to keep the
-ancestor's folders available. Each `@classmethod` must return one
-instance of `FilterFolder`, `ProviderFolder` or `CategoryFolder`.
+ancestor's folders available.
+
+Every method in `Model.Admin.Folders` must be a `@classmethod` that returns
+exactly one `Folder` metadata object. Each method describes one folder.
+Keep helper methods outside this class. Folder methods must never query
+records, compute counts, execute provider logic or modify data.
+
+`FilterFolder`, `ProviderFolder` and `CategoryFolder` are subclasses of
+`Folder`. Each describes how the action should resolve the folder.
+
 In this example, `Customer` inherits a `region` foreign key.
 
 ```python
@@ -40,14 +48,25 @@ class Customer(AncestorModel):
   to show. Here, `starred()` names the provider that resolves the current
   user's starred customers.
 - Use `CategoryFolder` to group records by an existing relationship.
-  Here, `regions()` creates a folder for each accessible region. Selecting
-  a region filters customers by their `region` field.
+  Here, `regions()` identifies the `region` field. The action builds the
+  tree from accessible regions and filters customers by the selected region.
 
-These methods return definitions. The action resolves the records in the
-current user's context. Views control placement and visibility. Keep
-user-specific results off the shared class.
+### Provider classes
+
+Implement each complex provider as a separate class. The folder method
+only names the registered provider. For example, `starred()` returns
+`ProviderFolder('starred')`. When the user opens Starred, the action
+resolves `'starred'` to its provider. The provider class loads the current
+user's starred customers within the action's scope and permissions.
+
+The [draft provider](#drafts-and-pseudo-records) is another example.
+Its class handles draft lookup and JSON decoding. The folder method
+only returns `ProviderFolder('drafts')` when the provider is registered
+under `'drafts'`.
 
 ### Inheritance and display
+
+Views control placement and visibility.
 
 Use the method name as the folder key within the model, independent of
 the translated caption. Adding a folder to a child model must leave its
@@ -121,6 +140,8 @@ shared business data.
 
 ## Review scenarios
 
+- Calling `starred()` returns `ProviderFolder` metadata without loading
+  starred records or invoking the provider.
 - A user opens Inactive from Customers and sees no suppliers.
 - A saved draft with a missing required field reopens for editing. Promotion
   fails validation and leaves the draft intact.
