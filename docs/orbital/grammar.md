@@ -141,7 +141,7 @@ declaration     = decorated-function | decorated-type | decorated-class
 expression      = literal | path | reference
                 | binding | constant | assignment | conditional | return-expression
                 | lambda | await-expression | while-expression
-                | for-expression | collect-expression | membership | call ;
+                | for-expression | collect-expression | with-expression | membership | call ;
 
 call            = "(", call-head, { expression },
                   { named-argument }, ")" ;
@@ -232,7 +232,7 @@ Constants can also be members of a type or class:
 Constant rules:
 
 - The check is at compile time only. A constant compiles to an ordinary Python variable, so Python code can still change it.
-- A module, a function, a lambda and a type or class body each have their own scope. `if`, `while`, `for` and `collect` do not, so a constant can be defined only once across the branches of an `if`.
+- A module, a function, a lambda and a type or class body each have their own scope. `if`, `while`, `for`, `collect` and `with` do not, so a constant can be defined only once across the branches of an `if`.
 - An inner scope can reuse the name for its own `let`, `const` or parameter. `set` without such a definition refers to the outer constant and is rejected, even if the constant is defined later in the file.
 - For members, the compiler checks `(set self.tax-rate ...)` inside the type or class and `(set Invoice.tax-rate ...)`. This includes constants inherited from a type or class in the same file. A descendant can redefine an inherited constant. It does not detect assignment through another variable, such as `(set invoice.tax-rate ...)`.
 - Only the binding is constant. If the value is an object, its members can still be assigned.
@@ -532,6 +532,48 @@ collect-expression = "(", "collect", iteration-binding,
 ```
 
 The proposed semantics are iteration over authorized iterable values, optional filtering and collection of result values. A loop must execute within runtime limits. Multiple bindings are recognized by the baseline parser, but the precise nesting/evaluation order is not yet finalized.
+
+### Context managers
+
+Use `with` to run a body under one or more context managers. The first parenthesized group lists the managers. Each expression can be followed by `as` and an assignment target. Whitespace separates managers.
+
+```ebnf
+with-expression = "(", [ "async" ], "with", "(", with-item, { with-item }, ")",
+                  expression, { expression }, ")" ;
+with-item       = expression, [ "as", path ] ;
+```
+
+For example, assume the host provides a lock and a report manager. Python's `with open_report() as report:` becomes:
+
+```lisp
+(with ((open-report) as report)
+    (report.write header)
+    (report.write rows))
+```
+
+Omit `as` when the body does not need the entry result. Combine managers in the same group to hold the lock until the report closes.
+
+```lisp
+(with (lock)
+    (refresh-cache))
+
+(with (lock (open-report) as report)
+    (report.write rows))
+```
+
+Follow [Python's context manager protocol](https://docs.python.org/3/reference/compound_stmts.html#the-with-statement).
+
+1. Evaluate each manager expression once, from left to right. Call `__enter__()` and assign its return value to the optional target before evaluating the next manager. A name bound by `as` remains in the surrounding scope. Existing assignment restrictions apply.
+2. Run the body in order. Multiple managers behave like nested `with` forms. Call `__exit__` in reverse order for every manager whose entry succeeded, even if binding a target or entering a later manager fails.
+3. On normal completion or early `return`, pass three `null` arguments to `__exit__`. On an exception, pass its type, value and traceback. A truthy exit result suppresses the exception. Otherwise it propagates. Each outer manager sees the outcome after the inner manager exits.
+
+Inside an `async fn`, use `async with` to await `__aenter__()` and `__aexit__()` under the same rules. Plain `with` always uses the synchronous protocol.
+
+```lisp
+(async fn fetch-orders ()
+    (async with ((open-session) as session)
+        (return (await (session.fetch-orders)))))
+```
 
 ## 13. Member access and resource references
 
@@ -837,6 +879,7 @@ A valid grammar or Python AST is not a security boundary. Only the authorized co
 | Implicit `cls`, `(@classmethod)` and `(@staticmethod)` | Specified in §10, compiler support pending |
 | Static/async functions | Implemented; see [Async functions](async.md) |
 | Parameterized types | v0.1 syntax; runtime contracts require validation |
+| `with`, `async with` | Specified in §12. Parser and runtime support unverified. |
 | `for`, `while`, `collect` | Provisional v0.1 syntax |
 | Query syntax | v0.1 syntax; ORM compiler required |
 | Operator contracts, exact result types, block expressions | Further semantic decisions required |
