@@ -49,11 +49,13 @@ exactly one `Folder` metadata object. These methods only describe folders.
 They must never load records or execute provider logic.
 
 - `FilterFolder` specifies a filter condition.
-- `ProviderFolder` identifies a registered provider by name.
+- `ProviderFolder` takes a provider class directly, as in
+  `ProviderFolder(StarredProvider)`.
 - `CategoryFolder` identifies an existing `ForeignKey` or `ManyToManyField`
   used for shared classification.
 
-Complex providers must be implemented as [separate classes](folders.md#provider-classes).
+Implement complex providers as [separate classes](folders.md#provider-classes)
+with a `get_queryset(self)` method.
 See the [example](folders.md#system-folders) and
 [category selection and assignment rules](folders.md#categories).
 
