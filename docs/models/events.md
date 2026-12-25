@@ -65,8 +65,9 @@ an asynchronous method and await it.
 | `event.sender` | The method receiver or the sender supplied to explicit dispatch. |
 | `event.args`, `event.kwargs` | Positional and keyword arguments, excluding the sender. |
 
-`ModelEvent.dispatch(sender)` accepts a model instance or `None`. It sets
-`sender` and delegates to the base event. Although `ModelEvent` declares a
+`ModelEvent` inherits `Event.dispatch(sender=None, *args, **kwargs)`.
+The sender is a model instance or `None`. Additional arguments are available
+on the listener context. Although `ModelEvent` declares a
 `model` annotation, dispatch does not populate it. Use `type(event.sender)`
 when the sender is present.
 
