@@ -43,10 +43,10 @@ The instrument integration below is proposed for `erp.admin`.
 
 ## Folder metadata
 
-The proposed `Model.Admin.folders` registry is a per-model dictionary of
-type `dict[str, Folder]`. The [folder decorator](folders.md#the-folder-decorator-and-registry)
-from `erp.admin.folders` registers each `Folder` instance under its stable
-string key. Actions read these definitions from the same registry.
+Define `Folders` inside `Admin` by subclassing `AncestorModel.Admin.Folders`.
+Each `@classmethod` on `Model.Admin.Folders` must return a `FilterFolder`
+for a filter condition or a `ProviderFolder` for a named provider.
+See the [system folder example](folders.md#system-folders).
 
 `Model.Admin.categories` identifies the relationships available
 for shared classification. `Model.Admin.personal_folders` controls whether
