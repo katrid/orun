@@ -152,7 +152,7 @@ Decorators precede the declaration they apply to:
     (set self.state "approved"))
 ```
 
-Other modules can hook into an `@event` method with `@before`, `@after` and `@around` handlers, in Orbital or in Python; see *Server-side events* in `AGENTS.md`.
+The proposed [event registry](../events.md) resolves this method under `approve`. Python and Orbital share the same event instance. The planned `@before`, `@after` and `@around` handlers let other modules hook into the method.
 
 ### Queries
 
