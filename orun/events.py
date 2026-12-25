@@ -35,7 +35,6 @@ class Event:
     def _invocation(self, sender, args, kwargs):
         # Share subscriptions, but isolate nested and concurrent calls.
         invocation = copy(self)
-        invocation._bound = True
         invocation.sender = sender
         invocation.args = args
         invocation.kwargs = kwargs
@@ -55,28 +54,11 @@ class Event:
             self.once.add(listener)
         self.listeners.add(listener)
 
-    async def dispatch(self, *args, **kwargs):
-        if not getattr(self, '_bound', False) or args or kwargs:
-            self.args = args
-            self.kwargs = kwargs
-        await self._notify()
-
-    async def _publish(self):
-        # ModelEvent.dispatch accepts only the sender. The method arguments
-        # are already available on this invocation.
-        if type(self).dispatch is Event.dispatch:
-            await self._notify()
-        elif self.args or self.kwargs:
-            try:
-                inspect.signature(self.dispatch).bind(self.sender, *self.args, **self.kwargs)
-            except TypeError:
-                await self.dispatch(self.sender)
-            else:
-                await self.dispatch(self.sender, *self.args, **self.kwargs)
-        else:
-            await self.dispatch(self.sender)
-
-    async def _notify(self):
+    async def dispatch(self, sender=None, *args, **kwargs) -> None:
+        """Broadcast an isolated invocation without running method handlers."""
+        if not self.listeners:
+            return
+        invocation = self._invocation(sender, args, kwargs)
         for listener in self.listeners.copy():
             if listener not in self.listeners:
                 continue
@@ -92,7 +74,7 @@ class Event:
             else:
                 r = listener
 
-            await r(self)
+            await r(invocation)
 
 
 event_registry: dict[str, Event] = {}
@@ -129,8 +111,7 @@ def after(name: str):
 
 async def dispatch_event(name: str, sender, *args, **kwargs):
     """Broadcast only. Method phases require a decorated method call."""
-    invocation = event_registry[name]._invocation(sender, args, kwargs)
-    await invocation._publish()
+    await event_registry[name].dispatch(sender, *args, **kwargs)
 
 
 async def _run_handlers(handlers, invocation):
@@ -181,7 +162,7 @@ class EventDecorator:
                 await _run_handlers(ctx.before_listeners, ctx)
                 result = await fn(sender, *args, **kwargs)
                 await _run_handlers(ctx.after_listeners, ctx)
-                await ctx._publish()
+                await ctx.dispatch(sender, *args, **kwargs)
                 return result
 
             return async_wrapper
@@ -205,7 +186,7 @@ class EventDecorator:
                     runner.run(_run_handlers(ctx.before_listeners, ctx))
                     result = fn(sender, *args, **kwargs)
                     runner.run(_run_handlers(ctx.after_listeners, ctx))
-                    runner.run(ctx._publish())
+                    runner.run(ctx.dispatch(sender, *args, **kwargs))
                     return result
             _run_sync(ctx.before_listeners, ctx)
             result = fn(sender, *args, **kwargs)

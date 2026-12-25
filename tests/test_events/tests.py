@@ -10,9 +10,7 @@ from orun.events import (
 
 
 class InvoiceEvent(Event):
-    async def dispatch(self, sender):
-        self.sender = sender
-        await super().dispatch()
+    pass
 
 
 class TestEvent(IsolatedAsyncioTestCase):
@@ -203,7 +201,7 @@ class TestEvent(IsolatedAsyncioTestCase):
         await dispatch_event('invoice.save', self, 42, force=True)
         ctx, = seen
         self.assertIsInstance(ctx, InvoiceEvent)
-        self.assertIs(ctx.record, self)
+        self.assertIs(ctx.sender, self)
         self.assertEqual(ctx.args, (42,))
         self.assertEqual(ctx.kwargs, {'force': True})
 
@@ -275,3 +273,41 @@ class TestEvent(IsolatedAsyncioTestCase):
         await dispatch_event('changed', 3)
         self.assertEqual(len(seen), 3)
         self.assertFalse(registered.listeners)
+
+    async def test_direct_dispatch_isolates_sender_and_arguments(self):
+        changed = InvoiceEvent('changed')
+        seen = []
+
+        @changed
+        async def capture(ctx):
+            await asyncio.sleep(0)
+            seen.append((ctx.sender, ctx.args, ctx.kwargs))
+
+        await asyncio.gather(
+            changed.dispatch('first', 1, force=True),
+            changed.dispatch('second', 2, force=False),
+        )
+        self.assertCountEqual(seen, [
+            ('first', (1,), {'force': True}),
+            ('second', (2,), {'force': False}),
+        ])
+        self.assertIsNone(changed.sender)
+
+    async def test_specialized_dispatch_receives_method_arguments(self):
+        calls = []
+
+        class CustomEvent(Event):
+            async def dispatch(self, sender=None, *args, **kwargs):
+                calls.append((sender, args, kwargs))
+                await super().dispatch(sender, *args, **kwargs)
+
+        @event('invoice.send', event_type=CustomEvent)
+        async def send(sender, number, *, urgent):
+            return number
+
+        await send(self, 1, urgent=True)
+        await dispatch_event('invoice.send', self, 2, urgent=False)
+        self.assertEqual(calls, [
+            (self, (1,), {'urgent': True}),
+            (self, (2,), {'urgent': False}),
+        ])
