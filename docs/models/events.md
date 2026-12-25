@@ -1,7 +1,7 @@
 # Model events
 
 [ModelEvent](../../orun/db/models/events.py) specializes `Event` for
-operations on a model instance. In a listener, use `event.record` to
+operations on a model instance. In a listener, use `event.sender` to
 access the instance that triggered the operation.
 
 ## Bind an event to a model method
@@ -39,12 +39,12 @@ def validate_quantity(event: ModelEvent):
 
 @after('invoice.calculate')
 def check_amount(event: ModelEvent):
-    if event.record.amount < 0:
+    if event.sender.amount < 0:
         raise ValueError('Invoice amount cannot be negative')
 
 @event_registry['invoice.calculate']
 async def log_amount(event: ModelEvent):
-    print(event.record.amount)
+    print(event.sender.amount)
 ```
 
 Calling `invoice.calculate(quantity=3)` runs validation, computes the amount,
@@ -63,13 +63,12 @@ an asynchronous method and await it.
 | --- | --- |
 | `event.name` | The registry key, here `invoice.calculate`. |
 | `event.sender` | The method receiver or the sender supplied to explicit dispatch. |
-| `event.record` | A read-only property inherited from `Event` that returns `event.sender`. |
 | `event.args`, `event.kwargs` | Positional and keyword arguments, excluding the sender. |
 
 `ModelEvent.dispatch(sender)` accepts a model instance or `None`. It sets
 `sender` and delegates to the base event. Although `ModelEvent` declares a
-`model` annotation, dispatch does not populate it. Use `type(event.record)`
-when the record is present.
+`model` annotation, dispatch does not populate it. Use `type(event.sender)`
+when the sender is present.
 
 ## Broadcast explicitly
 
