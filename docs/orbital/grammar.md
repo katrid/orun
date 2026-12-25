@@ -141,7 +141,7 @@ declaration     = decorated-function | decorated-type | decorated-class
 expression      = literal | path | reference
                 | binding | constant | assignment | conditional | return-expression
                 | lambda | await-expression | while-expression
-                | for-expression | collect-expression | call ;
+                | for-expression | collect-expression | membership | call ;
 
 call            = "(", call-head, { expression },
                   { named-argument }, ")" ;
@@ -264,6 +264,35 @@ Operators use prefix notation. The following operand arities are proposed semant
 ```
 
 Use `=` as the canonical comparison operator, not assignment. The historical lexer also accepts `==`; its status as a supported alias is pending.
+
+### Membership
+
+```ebnf
+membership      = "(", "in", expression, expression, ")" ;
+```
+
+`(in value container)` evaluates both operands once, from left to right, and returns a `bool` with the same result as Python's `value in container`. Use `(not (in value container))` for Python's `value not in container`.
+
+```lisp
+; Assume states contains "draft" and "approved".
+(in "draft" states)             ; true
+(not (in "cancelled" states))   ; true
+
+; Assume fields maps the single key "state" to "draft".
+(in "state" fields)             ; true
+(in "draft" fields)             ; false
+
+(in "bit" "orbital")            ; true
+(in "Bit" "orbital")            ; false
+(in "" "orbital")               ; true
+```
+
+- Lists and tuples match elements by identity or equality. Sets use Python's set membership rules. Dictionaries test keys by default.
+- Strings test for a case-sensitive substring. The empty string occurs in every string.
+- For custom containers, follow Python's membership protocol. Use `__contains__` when defined, otherwise try iteration, then indexed access via `__getitem__` starting at zero. An iterator advances through the first match or until exhaustion.
+- Propagate membership errors. For example, `(in 1 "123")` and `(in "draft" null)` raise `TypeError`.
+
+The reader treats `in` as a symbol. In expression head position it requires exactly two positional operands. In `(for (item in items) ...)` and `collect`, it remains the binding separator described in §12.
 
 ### Logical operations
 
