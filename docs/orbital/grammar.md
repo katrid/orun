@@ -398,6 +398,49 @@ Function rules:
 
 Defaults and the static and asynchronous modifiers are implemented by the parser and the Python compiler. See [Async functions](async.md) for `async fn` and `await`.
 
+### Method binding and implicit symbols
+
+A method's parameter list describes the arguments supplied by the caller. Orbital binds the receiver when the method is called, so developers omit it from the declaration and tools can read the public signature directly. For example, `(fn approve () ...)` takes no caller arguments even when its body uses `self`.
+
+**Implementation status.** Instance methods and property accessors already receive `self`, and `static fn` is supported. The rules below specify implicit `cls`, the two binding decorators and the associated compiler checks for future implementation.
+
+| Declaration | Implicit `self` | Implicit `cls` |
+| --- | --- | --- |
+| Module-level function | No | No |
+| Instance method | Current instance | Runtime class of the instance |
+| Instance property getter or setter | Current instance | Runtime class of the instance |
+| Method with `(@classmethod)` | No | Class receiving the call |
+| Method with `(@staticmethod)` or `static fn` | No | No |
+
+These rules apply to methods in `type`, `class`, `model` and `extend`. An inherited class method called on a subclass receives that subclass as `cls`. In an `extend` method, `cls` resolves to the effective model class, never the generated helper. The [method override restrictions](models.md#methods-cannot-override-existing-methods) still apply.
+
+```lisp
+(type Line
+    (let price: decimal 0)
+
+    (@classmethod)
+    (fn free (): Line
+        (return (cls :price 0)))
+
+    (@staticmethod)
+    (fn valid-price (amount: decimal): bool
+        (return (>= amount 0)))
+
+    (fn valid (): bool
+        (return (cls.valid-price self.price))))
+
+(let line (Line.free))
+(print (line.valid))    ; true
+```
+
+The factory calls `cls` so a subclass can inherit it and construct its own instances. The validator needs only its argument. In the instance method, `self.price` reads the current line's price and `cls.valid-price` looks up the validator on its class.
+
+The compiler resolves binding before checking the method body.
+
+- Use at most one binding directive per method. Both decorators take no arguments. `(@staticmethod)` has the same meaning as the existing `static` modifier. Combining either decorator with `static` or repeating a binding directive is a compile error.
+- Reject binding decorators outside method declarations. Reject references to unavailable implicit receivers, such as `self.price` in a class method. An explicit parameter cannot redeclare an implicit receiver.
+- Binding is independent of `async`. Place `(@classmethod)` before `(async fn ...)` for an asynchronous class method. Decorators such as `(@event)` and `(@transaction)` preserve the method's binding and retain their own execution constraints.
+
 ## 11. Lambdas
 
 ```ebnf
@@ -762,6 +805,7 @@ A valid grammar or Python AST is not a security boundary. Only the authorized co
 | Direct `model` definitions | Parsed only |
 | Root-level `rule` declarations | Qualified names required at file scope |
 | Modular semantic definition registry | Architectural direction; implementation required |
+| Implicit `cls`, `(@classmethod)` and `(@staticmethod)` | Specified in §10, compiler support pending |
 | Static/async functions | Implemented; see [Async functions](async.md) |
 | Parameterized types | v0.1 syntax; runtime contracts require validation |
 | `for`, `while`, `collect` | Provisional v0.1 syntax |
