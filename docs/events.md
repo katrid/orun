@@ -4,6 +4,12 @@
 `add_listener()` and asynchronous dispatch. This page specifies the registry
 and decorator behavior for Python and Orbital.
 
+| API | Responsibility |
+| --- | --- |
+| `register_event(name, event_class, *, override=False)` | Create and register an instance of the supplied event class. |
+| `@event` or `@event('model.delete')` | Bind a method to an event by function name or explicit name. |
+| `@model_delete` | Subscribe a listener to an existing event instance. |
+
 ## Register an event
 
 The registry maps each exact event name to one shared instance of `Event`
@@ -11,29 +17,28 @@ or a subclass. Declare specialized events during module initialization,
 before binding methods or registering listeners that use them.
 
 ```python
-from orun.events import Event, event, event_registry
+from orun.events import Event, event, event_registry, register_event
 from orun.db.models.events import ModelEvent
 
-model_delete = event('model.delete', ModelEvent)
+model_delete = register_event('model.delete', ModelEvent)
 assert event_registry['model.delete'] is model_delete
 ```
 
-The registry type is `dict[str, Event]`. The public `event` object is an
-instance of `EventDecorator`. Its declaration interface is equivalent to
-the following signature.
+The registry type is `dict[str, Event]`. Pass the class to `register_event`.
+It constructs `event_class(name)`, stores the instance under `name` and
+returns that instance.
 
 ```python
-def __call__(
-    self,
+def register_event(
     name: str,
-    event_class: type[Event] = Event,
+    event_class: type[Event],
     *,
     override: bool = False,
 ) -> Event:
     ...
 ```
 
-`EventDecorator.__call__` owns registration. Constructing `Event(name)`
+Constructing `Event(name)`
 directly initializes a standalone instance and leaves the registry unchanged.
 
 ### Duplicate declarations
@@ -53,24 +58,44 @@ event. Existing references still point to the old instance.
 class ApprovalEvent(Event):
     pass
 
-event('sale.order.approve')
-approval = event('sale.order.approve', ApprovalEvent, override=True)
+register_event('sale.order.approve', Event)
+approval = register_event('sale.order.approve', ApprovalEvent, override=True)
 assert event_registry['sale.order.approve'] is approval
 ```
 
 ## Resolve a method's event
 
-Binding a method looks up an event by its explicit qualified name or, when
-omitted, by the function's name (`fn.__name__`). For example, an unnamed
-[Orbital event decorator](orbital/README.md#decorators-transactions-and-events)
-on `approve` uses the key `approve`.
+The public `event` object is an instance of `EventDecorator`.
+`EventDecorator.__call__` accepts either a function or a string.
+
+- With `@event`, Python passes the function directly. Use `fn.__name__`
+  as the registry key and return the decorated function.
+- With `@event('model.delete')`, Python passes the name first. Return a
+  decorator that binds the function using that exact key.
+
+```python
+class ExampleModel:
+    @event('model.delete')
+    def delete(self):
+        ...
+
+    @event
+    def approve(self):
+        ...
+```
+
+Here, `delete` binds to the previously registered `ModelEvent` instance.
+The key for `approve` is `approve`, just as with an unnamed
+[Orbital event decorator](orbital/README.md#decorators-transactions-and-events).
+
+Both forms follow the same lookup rules.
 
 - If the key exists, reuse the registered instance and its listeners.
 - If the key is missing, create and register a plain `Event` under that key.
   The default event exposes the method receiver as `event.sender`.
 
-Only an explicit declaration triggers the duplicate rules. To subscribe
-to an existing event by name, use `event_registry[name]`.
+Only `register_event` checks for duplicate declarations and accepts `override`.
+To subscribe to an existing event by name, use `event_registry[name]`.
 
 ## Subscribe a listener
 
