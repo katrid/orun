@@ -7,14 +7,15 @@ and decorator behavior for Python and Orbital.
 | API | Responsibility |
 | --- | --- |
 | `register_event(name, event_class, *, override=False)` | Create and register an instance of the supplied event class. |
-| `@event` or `@event('model.delete')` | Bind a method to an event by function name or explicit name. |
+| `@event` or `@event('model.delete', event_type=ModelEvent)` | Bind a method by function name or explicit name, optionally specifying the event class. |
 | `@model_delete` | Subscribe a listener to an existing event instance. |
 
 ## Register an event
 
 The registry maps each exact event name to one shared instance of `Event`
-or a subclass. Declare specialized events during module initialization,
-before binding methods or registering listeners that use them.
+or a subclass. Choose the event class before attaching listeners. Either
+register it explicitly during module initialization or supply `event_type`
+when the first method binds to that name.
 
 ```python
 from orun.events import Event, event, event_registry, register_event
@@ -66,33 +67,56 @@ assert event_registry['sale.order.approve'] is approval
 ## Resolve a method's event
 
 The public `event` object is an instance of `EventDecorator`.
-`EventDecorator.__call__` accepts either a function or a string.
-
-- With `@event`, Python passes the function directly. Use `fn.__name__`
-  as the registry key and return the decorated function.
-- With `@event('model.delete')`, Python passes the name first. Return a
-  decorator that binds the function using that exact key.
+`EventDecorator.__call__` accepts a function or an explicit name, plus
+an optional `event_type` class.
 
 ```python
-class ExampleModel:
-    @event('model.delete')
-    def delete(self):
-        ...
+from collections.abc import Callable
 
-    @event
-    def approve(self):
+class EventDecorator:
+    def __call__(
+        self,
+        name_or_fn: str | Callable | None = None,
+        event_type: type[Event] | None = None,
+    ) -> Callable:
         ...
 ```
 
-Here, `delete` binds to the previously registered `ModelEvent` instance.
-The key for `approve` is `approve`, just as with an unnamed
+When given a function, bind it immediately using `fn.__name__`. When given
+a string, return a decorator that binds the function under that exact name.
+With only `event_type`, defer name resolution until the decorator receives
+the function.
+
+```python
+class ExampleModel:
+    @event('model.delete', event_type=ModelEvent)
+    def delete(self):
+        ...
+
+    @event(event_type=ApprovalEvent)
+    def approve(self):
+        ...
+
+    @event
+    def refresh(self):
+        ...
+```
+
+Here, `delete` reuses the previously registered `model.delete` instance.
+The typed decorator on `approve` is equivalent to calling
+`event(approve, event_type=ApprovalEvent)` on the undecorated function.
+Its key is `approve`, just as with an unnamed
 [Orbital event decorator](orbital/README.md#decorators-transactions-and-events).
 
-Both forms follow the same lookup rules.
+### Event type resolution
 
 - If the key exists, reuse the registered instance and its listeners.
-- If the key is missing, create and register a plain `Event` under that key.
-  The default event exposes the method receiver as `event.sender`.
+  Supplying `event_type` never replaces an existing registration.
+- If the key is missing and `event_type` is supplied, register an instance
+  of that class. For example, `approve` creates `ApprovalEvent('approve')`.
+- If both the entry and `event_type` are absent, register a plain `Event`.
+  For example, `refresh` creates `Event('refresh')`. The default event
+  exposes the method receiver as `event.sender`.
 
 Only `register_event` checks for duplicate declarations and accepts `override`.
 To subscribe to an existing event by name, use `event_registry[name]`.
