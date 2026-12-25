@@ -44,12 +44,15 @@ The instrument integration below is proposed for `erp.admin`.
 ## Folder metadata
 
 Define `Folders` inside `Admin` by subclassing `AncestorModel.Admin.Folders`.
-Each `@classmethod` on `Model.Admin.Folders` must return a `FilterFolder`
-for a filter condition or a `ProviderFolder` for a named provider.
-See the [system folder example](folders.md#system-folders).
+Each `@classmethod` on `Model.Admin.Folders` returns one folder definition.
 
-`Model.Admin.categories` identifies the relationships available
-for shared classification.
+- `FilterFolder` applies a condition to the action's records.
+- `ProviderFolder` delegates record selection to a named provider.
+- `CategoryFolder` groups records by an existing `ForeignKey` or
+  `ManyToManyField`. The relationship stores the shared classification.
 
-Only definitions and configuration belong on the instrument. Category values,
-category memberships and draft contents live in their respective data stores. See [Folder metadata and behavior](folders.md).
+See the [example](folders.md#system-folders) and
+[category selection and assignment rules](folders.md#categories).
+
+Only definitions and configuration belong on the instrument. Related records,
+memberships and draft contents remain in their respective data stores.
