@@ -2,7 +2,7 @@ import asyncio
 import gc
 import weakref
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from orun.events import (
     Event, after, before, dispatch_event, event, event_registry, register_event,
@@ -16,6 +16,35 @@ class InvoiceEvent(Event):
 class TestEvent(IsolatedAsyncioTestCase):
     def setUp(self):
         self.enterContext(patch.dict(event_registry, clear=True))
+
+    def test_after_model_delete_with_explicit_binding(self):
+        from orun.db.models.base import Model
+        from orun.db.models.events import ModelEvent
+
+        # Model.delete is not yet decorated in the ORM.
+        delete = event('model.delete', event_type=ModelEvent)(Model.delete)
+        record = Mock(spec=Model, pk=42)
+        calls = []
+        record.after_delete.side_effect = lambda: calls.append('after_delete')
+
+        @after('model.delete')
+        def on_deleted(ctx):
+            self.assertIsInstance(ctx, ModelEvent)
+            self.assertIs(ctx.sender, record)
+            self.assertEqual(ctx.name, 'model.delete')
+            calls.append('handler')
+
+        with patch('orun.db.models.base.Collector') as collector:
+            result = (1, {'example': 1})
+            collector.return_value.delete.return_value = result
+            self.assertIs(delete(record, using='default'), result)
+            self.assertEqual(calls, ['after_delete', 'handler'])
+
+            calls.clear()
+            collector.return_value.delete.side_effect = RuntimeError('delete failed')
+            with self.assertRaisesRegex(RuntimeError, 'delete failed'):
+                delete(record, using='default')
+            self.assertEqual(calls, [])
 
     async def test_event(self):
         event = Event('test.event')
