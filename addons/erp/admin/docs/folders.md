@@ -6,63 +6,56 @@ share a visual hierarchy but have different owners and write behavior.
 
 | Group | Source | Effect of dropping a record |
 | --- | --- | --- |
-| System folders | Developer definitions in `Model.Admin.folders` | Only the operation explicitly supported by the destination |
+| System folders | Developer definitions in `Model.Admin.Folders` | Only the operation explicitly supported by the destination |
 | Categories | Model relationships selected by `Model.Admin.categories` | Changes shared business data |
 | My Folders | Private folders enabled by `Model.Admin.personal_folders` | Adds a private association only |
 
 ## System folders
 
-The proposed module `erp.admin.folders` defines the `Folder` class and the
-`folder` decorator function. Each model owns its system folder registry
-through its Admin instrument. Actions reuse that registry and views control
-placement and visibility.
+Declare system folders in a nested `Folders` class inside the model's
+`Admin` class. Inherit from `AncestorModel.Admin.Folders` to keep the
+ancestor's folders available. Each `@classmethod` must return one
+`FilterFolder` or `ProviderFolder` instance.
 
-### The Folder class
+```python
+from erp.admin.folders import FilterFolder, ProviderFolder
 
-A `Folder` instance describes one system folder. It holds the metadata
-needed to display the entry and determine what happens when a user selects
-it. For example, Inactive describes a filter, while Drafts identifies a
-provider. Neither instance holds query results or a user's selection.
 
-| Proposed metadata | Meaning |
-| --- | --- |
-| Key | Stable identifier unique within the model's folder registry, independent of field names and translated captions |
-| Caption and icon | Localizable display name and optional icon |
-| Filter | Condition applied to the action's ordinary records |
-| Provider | Registered source responsible for loading and operating on an alternative dataset |
-| Children | Ordered list of nested folders for a navigation group |
-| Drop operation | Optional server-side operation explicitly allowed for this destination |
+class Customer(AncestorModel):
+    class Admin(AncestorModel.Admin):
+        class Folders(AncestorModel.Admin.Folders):
+            @classmethod
+            def active(self):
+                return FilterFolder(['=', 'active', True])
 
-For the initial design, each entry selects exactly one of filter, provider
-or children. Reject duplicate keys, unresolved providers and invalid field
-references during model preparation. Report the model and offending key.
-Use declaration order for display. Disable drops by default.
+            @classmethod
+            def starred(self):
+                return ProviderFolder('starred')
+```
 
-### The folder decorator and registry
+### Choosing a return type
 
-The `folder` function is a decorator that registers a `Folder` instance
-in the target model's `Model.Admin.folders` dictionary. Its type is
-`dict[str, Folder]`. The dictionary itself is the registry.
+- Use `FilterFolder` when a condition on the action's records defines the
+  folder. Here, `active()` selects customers whose `active` field is true.
+- Use `ProviderFolder` when a registered provider determines which records
+  to show. Here, `starred()` names the provider that resolves the current
+  user's starred customers.
 
-| Registry element | Contract |
-| --- | --- |
-| Owner | The target model's Admin instrument |
-| Key | The folder's stable string identifier, independent of its translated caption |
-| Value | The corresponding `Folder` instance |
-| Order | Dictionary insertion order determines the default display order |
+Both methods return folder definitions. The action applies the filter or
+invokes the provider when the user selects the folder. Views control placement
+and visibility. Keep user-specific results off the shared class.
 
-For example, registering Inactive under the key `inactive` lets every
-action for that model retrieve the same definition by key. A second model
-can reuse that key for its own definition. Within one model, a duplicate
-registration must report a conflict and preserve the original entry.
+### Inheritance and display
 
-A model that inherits folders must have its own dictionary before additional
-registrations are applied. Registering a folder on a child must leave the
-parent and sibling registries unchanged. Category values and personal folders
-are loaded separately and never registered by this decorator.
+Use the method name as the folder key within the model, independent of
+the translated caption. Adding a folder to a child model must leave its
+parent and siblings unchanged. Load categories and personal folders separately.
 
-The decorator's call signature and the role of the decorated callable
-remain open for API review.
+During model preparation, check for duplicate keys, invalid field references
+and unresolved providers. Report the model and folder key for each error.
+Use declaration order for display. Folders can have a localized caption,
+an optional icon and an explicit server-side drop operation. Disable drops
+by default.
 
 ### Example decisions for a customer list
 
