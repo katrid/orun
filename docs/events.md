@@ -167,18 +167,17 @@ from orun.events import before, after
 
 @before('model.delete')
 def validate_deletion(event: ModelEvent):
-    record = event.record
+    record = event.sender
     ...
 
 @after('model.delete')
 def cleanup_folder_records(event: ModelEvent):
-    record = event.record
+    record = event.sender
     ...
 ```
 
-Both handlers receive the event using its registered type. In this proposed
-model event contract, `ModelEvent.record` exposes the same model instance
-as `event.sender`.
+Both handlers receive the registered event type. For `ModelEvent`, use
+`event.sender` to access the model instance.
 
 The decorated method executes between the phases.
 
