@@ -1,23 +1,19 @@
 # Folder metadata and behavior
 
 **Status — Python API proposal for review.** The [Model.Admin instrument](models.md)
-stores the model's folder metadata. The sidebar combines two groups that
-share a visual hierarchy but have different owners and write behavior.
-
-| Group | Source | Effect of dropping a record |
-| --- | --- | --- |
-| System folders | Developer definitions in `Model.Admin.Folders` | Only the operation explicitly supported by the destination |
-| Categories | Model relationships selected by `Model.Admin.categories` | Changes shared business data |
+stores all folder definitions in `Model.Admin.Folders`. Actions for the same
+model can reuse filters, providers and relationship-based categories.
 
 ## System folders
 
 Declare system folders in a nested `Folders` class inside the model's
 `Admin` class. Inherit from `AncestorModel.Admin.Folders` to keep the
 ancestor's folders available. Each `@classmethod` must return one
-`FilterFolder` or `ProviderFolder` instance.
+instance of `FilterFolder`, `ProviderFolder` or `CategoryFolder`.
+In this example, `Customer` inherits a `region` foreign key.
 
 ```python
-from erp.admin.folders import FilterFolder, ProviderFolder
+from erp.admin.folders import CategoryFolder, FilterFolder, ProviderFolder
 
 
 class Customer(AncestorModel):
@@ -30,6 +26,10 @@ class Customer(AncestorModel):
             @classmethod
             def starred(self):
                 return ProviderFolder('starred')
+
+            @classmethod
+            def regions(self):
+                return CategoryFolder('region')
 ```
 
 ### Choosing a return type
@@ -39,16 +39,19 @@ class Customer(AncestorModel):
 - Use `ProviderFolder` when a registered provider determines which records
   to show. Here, `starred()` names the provider that resolves the current
   user's starred customers.
+- Use `CategoryFolder` to group records by an existing relationship.
+  Here, `regions()` creates a folder for each accessible region. Selecting
+  a region filters customers by their `region` field.
 
-Both methods return folder definitions. The action applies the filter or
-invokes the provider when the user selects the folder. Views control placement
-and visibility. Keep user-specific results off the shared class.
+These methods return definitions. The action resolves the records in the
+current user's context. Views control placement and visibility. Keep
+user-specific results off the shared class.
 
 ### Inheritance and display
 
 Use the method name as the folder key within the model, independent of
 the translated caption. Adding a folder to a child model must leave its
-parent and siblings unchanged. Load categories separately.
+parent and siblings unchanged.
 
 During model preparation, check for duplicate keys, invalid field references
 and unresolved providers. Report the model and folder key for each error.
@@ -93,20 +96,34 @@ A failed promotion must leave it editable.
 
 ## Categories
 
-Declare the relationships once per model. For example, a product can expose
-its product category and a partner can expose its region and segment.
-Each relationship produces a separate tree. Use the related model's
-hierarchy where available and a flat list otherwise.
+Pass the **field name** on the current model to `CategoryFolder`. For
+example, `regions` is the folder key and `region` is the field name.
+During model preparation, verify that the field is a `ForeignKey` or
+`ManyToManyField`. The ORM supplies the related model. Each declaration
+produces its own tree, using related records' display names and hierarchy.
+Show a flat list when the related model has no hierarchy.
 
-Only enable assignment for writable relationships. Dropping onto a
-single-valued category replaces the previous value. Dropping onto a
-many-to-many category adds a membership and preserves the others.
-Apply normal write permissions, validation and business rules.
+| Existing field | Selecting a related record | Dropping a record when enabled |
+| --- | --- | --- |
+| `ForeignKey` | Show records whose field points to the selection | Replace the foreign key with the selected value |
+| `ManyToManyField` | Show records linked to the selection | Add the link and preserve other memberships |
+
+For example, a product can expose both `CategoryFolder('category')` and
+`CategoryFolder('tags')`. Dropping a product onto a category changes its
+`category` foreign key. Dropping it onto a tag adds a link through the
+existing many-to-many table. Neither operation needs a separate admin
+category model.
+
+Selection respects the action's restrictions and access rules. Enable
+drops only for writable relationships. Apply normal write permissions,
+validation and business rules on the server because these changes affect
+shared business data.
 
 ## Review scenarios
 
 - A user opens Inactive from Customers and sees no suppliers.
 - A saved draft with a missing required field reopens for editing. Promotion
   fails validation and leaves the draft intact.
+- Dropping a product onto a second tag preserves the first tag.
 - Two users open the same customer. A category change is visible to both
   users with access.
