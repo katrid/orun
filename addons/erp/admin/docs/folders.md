@@ -22,6 +22,7 @@ In this example, `Customer` inherits a `region` foreign key.
 
 ```python
 from erp.admin.folders import CategoryFolder, FilterFolder, ProviderFolder
+from orun.utils.translation import gettext
 
 
 class StarredProvider:
@@ -34,16 +35,26 @@ class Customer(AncestorModel):
         class Folders(AncestorModel.Admin.Folders):
             @classmethod
             def active(cls):
-                return FilterFolder(['=', 'active', True])
+                return FilterFolder(['=', 'active', True], name=gettext('Active'))
 
             @classmethod
             def starred(cls):
-                return ProviderFolder(StarredProvider)
+                return ProviderFolder(StarredProvider, name=gettext('Starred'))
 
             @classmethod
             def regions(cls):
-                return CategoryFolder('region')
+                return CategoryFolder('region', name=gettext('Regions'))
 ```
+
+### Display names
+
+Set the display name with the optional `name=` keyword on any `Folder`
+subclass. Use `gettext()` for translatable labels. The method name remains
+the stable folder key across languages. For example, translating the label
+**Starred** leaves the key `starred` unchanged.
+
+If you omit `name`, the framework derives a readable label from the method
+name. For example, `pending_orders` becomes **Pending orders**.
 
 ### Choosing a return type
 
@@ -75,8 +86,7 @@ lookup and JSON decoding.
 
 Views control placement and visibility.
 
-Use the method name as the folder key within the model, independent of
-the translated caption. Adding a folder to a child model must leave its
+Adding a folder to a child model must leave its
 parent and siblings unchanged.
 
 During model preparation, check for duplicate keys, invalid field references
@@ -147,8 +157,8 @@ shared business data.
 
 ## Review scenarios
 
-- Calling `starred()` returns `ProviderFolder(StarredProvider)` without
-  instantiating the provider or calling `get_queryset()`.
+- Changing languages updates the Starred label and preserves the `starred` key.
+- Calling `starred()` neither instantiates the provider nor calls `get_queryset()`.
 - A user opens Inactive from Customers and sees no suppliers.
 - A saved draft with a missing required field reopens for editing. Promotion
   fails validation and leaves the draft intact.
