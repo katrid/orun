@@ -879,7 +879,8 @@ A valid grammar or Python AST is not a security boundary. Only the authorized co
 | Implicit `cls`, `(@classmethod)` and `(@staticmethod)` | Specified in §10, compiler support pending |
 | Static/async functions | Implemented; see [Async functions](async.md) |
 | Parameterized types | v0.1 syntax; runtime contracts require validation |
-| `with`, `async with` | Specified in §12. Parser and runtime support unverified. |
+| `in` membership | Implemented; see §7 |
+| `with`, `async with` | Implemented as statements; see [Context managers](context-managers.md) |
 | `for`, `while`, `collect` | Provisional v0.1 syntax |
 | Query syntax | v0.1 syntax; ORM compiler required |
 | Operator contracts, exact result types, block expressions | Further semantic decisions required |

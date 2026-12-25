@@ -78,6 +78,9 @@ Orbital names become Python names with `python_name`: hyphens become underscores
 | `(if c a b)` in a function body | `if c: a` / `else: b` |
 | `(while c body...)` | `while c: ...` |
 | `(for (a in xs) (b in ys) body...)` | nested `for` loops, `a` outermost |
+| `(with (m as x n) body...)` | `with m as x, n: ...` |
+| `(async with (m as x) body...)` | `async with m as x: ...` (see [Context managers](context-managers.md)) |
+| `(in value container)` | `value in container` |
 | `(return v)` | `return v` |
 | `(@name)` | `@name` |
 | `(@name args...)` | `@name(args...)` |
