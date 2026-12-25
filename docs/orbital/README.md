@@ -45,9 +45,11 @@ source (.orb) → Reader → Semantic AST → Python AST → Orun runtime
 | --- | --- |
 | `parser.py` | Reader, core forms, form registry, `Extension` API |
 | `models.py` | `model`, `extend`, `field` and `join` (the ORM extension) |
+| `orm.py` | Model lookup, field construction and application of `extend` |
+| `constants.py` | Compile-time check that a `const` is never reassigned |
 | `compiler.py` | `compile_module()`: Orbital program → Python `ast.Module` |
 | `importer.py` | Import hook so `.orb` files import like Python modules |
-| `runtime.py` | `OrbitalObject` base class and the runtime namespace |
+| `runtime.py` | `OrbitalObject`, the base of every `class`, and the runtime namespace |
 | `math.py`, `console.py` | Builtins: `round`, `max`, `min`, `count`, `sum`, `avg`, `print` |
 
 ## Language tour
@@ -70,6 +72,7 @@ Hyphens are part of names (`credit-limit`); subtraction is the standalone operat
 ### Variables, operators and control flow
 
 ```lisp
+(const tax-rate: decimal 0.10) ; cannot be reassigned
 (let quantity: int 10)
 (let total (* quantity 25.50))
 (set total (+ total 1))
@@ -89,7 +92,7 @@ Hyphens are part of names (`credit-limit`); subtraction is the standalone operat
         item.total))
 ```
 
-Operators are prefix: `+ - * / %`, `= != < <= > >=`, `and or not`. `=` compares; `set` assigns. `/` never yields a float: `(/ 1 4)` is `0.25`.
+Operators are prefix: `+ - * / %`, `= != < <= > >=`, `and or not`. `=` compares; `set` assigns. Reassigning a `const` is a compile error (see [grammar.md](grammar.md) §6). `/` never yields a float: `(/ 1 4)` is `0.25`.
 
 ### Functions and lambdas
 
@@ -103,14 +106,14 @@ Operators are prefix: `+ - * / %`, `= != < <= > >=`, `and or not`. `=` compares;
 (=> (x: int) (* x 2))
 ```
 
-Parameters are always typed. Functions return values through `return`; lambdas return their last expression.
+Parameters are always typed. Functions return values through `return`; lambdas return their last expression. `await` is valid only inside an `async fn`; see [Async functions](async.md).
 
 ### Types
 
 ```lisp
 (type Line
-    (property quantity: int 1)
-    (property price: decimal 0)
+    (let quantity: int 1)
+    (let price: decimal 0)
     (property total: decimal
         (get (=> (round (* self.quantity self.price) 2))))
 
@@ -121,25 +124,22 @@ Parameters are always typed. Functions return values through `return`; lambdas r
 (line.show)
 ```
 
-`type` declares a plain language type (compiled to a Python class). Models are declared with `model`, not `type`.
+`let` with a type declares an instance attribute, and `property` declares a value computed by a `get` or `set` accessor. `type` declares a Python dataclass. `class` accepts the same members and declares a regular Python class. Models are declared with `model`, not `type` or `class`.
 
 ### Models
 
-`model`, `extend` and `field` are supplied by the ORM extension:
+The ORM extension parses `model`, `extend` and `field`. To add a field and a method to a model already registered in Orun, put `extend` at the top level of an `.orb` file.
 
 ```lisp
-(model res-partner
-    (let title "Partners")
-    (field name: string)
-    (field active: bool true))
-
-(extend #res-partner
+(extend res-partner
     (field credit-limit: decimal 0)
     (fn has-credit (): bool
         (return (> self.credit-limit 0))))
 ```
 
-`field` declares an ORM-managed field; `property` stays a language-level property. `#res-partner` is the model's canonical identity.
+Use a bare name like `res-partner` after `extend`. For a dotted model name, write `(extend #res.partner ...)` so Orbital can distinguish it from member access.
+
+`field` declares an ORM-managed field. `property` declares a language-level property with a getter or setter. Importing this file adds `credit_limit` and `has_credit()` to the existing model. The compiler rejects attempts to override existing methods. See [Orbital models](models.md) for the Python helper equivalent and field options.
 
 ### Decorators, transactions and events
 
@@ -240,7 +240,9 @@ Extensions add parsing. Compiling their nodes and their runtime behaviour belong
 | Reader, core forms, form registry and extensions | Implemented |
 | Exact decimal arithmetic and math builtins, `print` | Implemented |
 | Compiling functions, types, statements and decorators to Python; `.orb` imports | Implemented |
-| `model` / `extend` / `field` / `join` | Parsed by the ORM extension; ORM compiler not yet implemented (raises `OrbitalCompileError`) |
+| `extend` and its `field` members | Compiled and applied to registered Orun models |
+| `model` | Compiled to `orun.db.models.Model` subclasses |
+| `join` | Parsed only. Module compilation raises `OrbitalCompileError` |
 | Operator contracts, block expressions, final loop semantics | Open design decisions (see [grammar.md](grammar.md) §18) |
 
 ## Documentation
@@ -248,6 +250,9 @@ Extensions add parsing. Compiling their nodes and their runtime behaviour belong
 | Page | Contents |
 | --- | --- |
 | [grammar.md](grammar.md) | Formal grammar (EBNF) and semantic rules |
+| [classes.md](classes.md) | Declaring dataclasses with `type` and regular classes with `class` |
+| [models.md](models.md) | Extending registered models and adding fields and methods |
+| [async.md](async.md) | `async fn` and `await` |
 | [math.md](math.md) | Numbers, division and math builtins |
 | [console.md](console.md) | `print` and console output |
 | [python.md](python.md) | Importing `.orb` files and the Python mapping |

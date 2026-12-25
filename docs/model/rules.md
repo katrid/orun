@@ -84,18 +84,18 @@ The existing forwarding method now calls the override. Inheriting from
 Call `record.rules.validate(record)` to check a record without saving it.
 The base implementation returns `None` on success and raises
 `ValidationError` for missing required values. When overriding `validate`,
-forward `update_fields` and `pre_save` to `super().validate` to retain the
-built-in checks. See [Record validation](../models/rules/validation.md)
-for partial writes and field defaults.
+call `super().validate(record)` to retain the built-in checks. Even a
+partial write validates the whole record. See
+[Record validation](../models/rules/validation.md) for details.
 
 The current [model implementation](../../orun/db/models/base.py) calls
 different rules methods depending on the write path.
 
 | Operation | Calls on `record.rules`, in order |
 | --- | --- |
-| Normal `record.save()` inserting a row | `validate(record, update_fields=update_fields, pre_save=True)`, then `after_insert(record, {})` |
-| Normal `record.save()` updating a row | `validate(record, update_fields=update_fields, pre_save=True)`, then `after_update(record, {}, {})` |
-| `record.update(**values)` | `before_update(record, {}, values)` before assigning the values, then `validate(record, update_fields=values)` before writing |
+| Normal `record.save()` inserting a row | `validate(record)`, then `after_insert(record, {})` |
+| Normal `record.save()` updating a row | `validate(record)`, then `after_update(record, {}, {})` |
+| `record.update(**values)` | `before_update(record, {}, values)` before assigning the values, then `validate(record)` before writing |
 
 The empty dictionaries are placeholders. Avoid relying on them for change
 history. The instance `update()` path calls the model's `after_update`

@@ -10,11 +10,11 @@ events and persistence hooks that perform business operations or side effects.
 ## API
 
 ```python
-def validate(self, record: 'Model', *, update_fields=None, pre_save=False) -> None:
+def validate(self, record: 'Model') -> None:
     ...
 ```
 
-To validate a record explicitly:
+Call the rule directly to check a single record without saving it.
 
 ```python
 record.rules.validate(record)
@@ -24,24 +24,18 @@ The method returns `None` on success and raises
 `orun.core.exceptions.ValidationError` on failure. The base implementation
 does not modify the record, populate defaults, or save anything.
 
-| Argument | Description |
-| --- | --- |
-| `record` | Model instance being validated. |
-| `update_fields` | Optional collection of field names or attribute names to check. If omitted, all eligible concrete fields are checked. |
-| `pre_save` | Internal save-path option. When true, exempts certain fields whose values are supplied by field save processing. Defaults to false. |
-
 ## Required fields
 
 The base implementation iterates over `record._meta.concrete_fields`. It
 checks fields with `required=True`, except those marked `db_readonly`.
 
-A field is considered missing when its value belongs to its `empty_values`
-collection or when it is a string containing only whitespace.
+A field is considered missing when its current value belongs to the field's
+`empty_values` collection.
 
 | Value | Required-field check |
 | --- | --- |
 | `None` | Fails for standard fields |
-| `""` or a whitespace-only string | Fails |
+| `""` | Fails for standard text fields |
 | Empty list, tuple or dictionary | Fails when included in the field's `empty_values` |
 | `0` or `False` | Passes the presence check |
 | Non-empty string or other non-empty value | Passes the presence check |
@@ -92,64 +86,41 @@ For a missing value of `None` in a non-nullable field, the error code is
 `null`. Otherwise, a missing required value produces the code `blank`.
 Messages come from the field's configured `error_messages`.
 
-## Automatic validation during persistence
+## When validation runs
 
-The ORM invokes the rules during instance writes:
+`record.save()` and `record.update(...)` call `record.rules.validate(record)`
+before writing to the database. A partial save such as
+`record.save(update_fields={'quantity'})` limits which fields are written.
+Validation still checks the whole record.
 
-- `record.save()`: validates after the model's before-insert or before-update
-  hook, before writing the concrete model's table. It uses `pre_save=True`.
-  Raw fixture saves bypass this validation.
-- `record.save(update_fields=...)`: validates only the selected fields.
-- `record.update(**values)`: applies the new values, runs the legacy
-  before-update hook, validates the supplied fields, and then performs the
-  database update.
-
-On the save path, fields with `auto_now`, `auto_now_add` on a new record,
-or an applicable callable `on_insert_value` / `on_update_value` are skipped
-because their values are supplied by field save processing. A direct
-validation call uses `pre_save=False`, so it checks the current values
-without these exemptions.
-
-A partial write may leave unrelated missing fields unchecked. To validate
-the whole record, call `record.rules.validate(record)` without
-`update_fields`.
+On save, validation runs after the model's before-insert or before-update
+hook and before field save processing. Raw fixture saves bypass this check.
+On update, the record already contains the proposed values when validation
+runs, and the model's before-update hook has run.
 
 QuerySet and bulk write operations do not automatically invoke this method.
 Database constraints remain responsible for protecting data integrity on
 those paths.
 
-## Extending validation
+## Adding a custom rule
 
-Models can implement additional rules by extending the inherited
-`Rules` class. Preserve the keyword arguments and call the inherited
-implementation to retain required-field validation.
+Override `validate` in the model's `Rules` class. Call `super().validate(record)`
+to keep the required-field checks.
 
 ```python
 from orun.core.exceptions import ValidationError
 from orun.db import models
 
 
-class Order(models.Model):
+class OrderLine(models.Model):
     quantity = models.IntegerField(null=False)
 
     class Rules(models.Model.Rules):
-        def validate(self, record, *, update_fields=None, pre_save=False):
-            super().validate(
-                record,
-                update_fields=update_fields,
-                pre_save=pre_save,
-            )
-
-            if update_fields is None or 'quantity' in update_fields:
-                if record.quantity is not None and record.quantity < 0:
-                    raise ValidationError({
-                        'quantity': 'Quantity cannot be negative.',
-                    })
+        def validate(self, record):
+            super().validate(record)
+            if record.quantity < 0:
+                raise ValidationError({'quantity': 'Quantity cannot be negative.'})
 ```
-
-For a rule involving multiple fields, determine whether any of those fields
-are being updated and evaluate the resulting record state. A custom rule
-that must run on every write may deliberately ignore `update_fields`.
 
 ## Current scope and limitations
 

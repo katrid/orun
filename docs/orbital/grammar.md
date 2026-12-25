@@ -43,7 +43,7 @@ identifier      = ( letter | "_" ), { name-char },
                   { "-", name-char, { name-char } } ;
 
 path            = identifier, { ".", identifier } ;
-reference       = "#", identifier ;
+reference       = "#", path ;
 decorator-name  = "@", identifier ;
 
 integer         = [ "-" ], digit, { digit } ;
@@ -79,7 +79,7 @@ Lexical rules:
 - The `#` and `@` prefixes must be contiguous with their identifier.
 - A minus attached to a number denotes its sign; a standalone minus is an operator.
 - Hyphens inside identifiers are part of the name, not subtraction.
-- The current lexer accepts simple model reference names, not dotted or namespace-qualified references.
+- A `#` prefix makes the entire dotted name a single registry reference. For example, `#res.partner` identifies a model and `res.partner` reads a member in an expression.
 
 ```lisp
 42
@@ -116,7 +116,7 @@ The reader accepts empty lists and lists without a symbolic head, because they m
 For example:
 
 ```lisp
-(fn add (a: int b: int): int
+(async fn add (a: int b: int): int
     (return (+ a b)))
 ```
 
@@ -134,12 +134,12 @@ The following productions specify the semantic grammar of recognized core forms.
 
 ```ebnf
 program         = { declaration | expression } ;
-declaration     = decorated-function | decorated-type
+declaration     = decorated-function | decorated-type | decorated-class
                 | model-definition | model-extension
                 | root-rule-definition ;
 
 expression      = literal | path | reference
-                | binding | assignment | conditional | return-expression
+                | binding | constant | assignment | conditional | return-expression
                 | lambda | await-expression | while-expression
                 | for-expression | collect-expression | call ;
 
@@ -157,6 +157,9 @@ Declaration forms are valid only in declaration contexts. Control forms also hav
 
 ```ebnf
 binding         = "(", "let", identifier,
+                  [ ":", type-expression ], expression, ")" ;
+
+constant        = "(", "const", identifier,
                   [ ":", type-expression ], expression, ")" ;
 
 assignment      = "(", "set", path, expression, ")" ;
@@ -186,7 +189,53 @@ assignment      = "(", "set", path, expression, ")" ;
 (set self.state "approved")
 ```
 
-`let` introduces a binding; `set` updates an existing assignable target. Assignments must preserve the target type and respect scope, model mutability and authorization. At type or model level, `let` describes a class member.
+`let` introduces a binding; `set` updates an existing assignable target. Assignments must preserve the target type and respect scope, model mutability and authorization. At type, class or model level, a `let` with a type declares an instance attribute, and one without a type declares a class attribute.
+
+### Constants
+
+```lisp
+(const tax-rate: decimal 0.10)
+
+(async fn calculate-tax (total: decimal): decimal
+    (return (* total tax-rate)))
+```
+
+`const` introduces a binding that cannot change. The type is optional and the value is required. The value can be any expression, and is evaluated where the definition appears, as with `let`.
+
+The compiler rejects these programs with an `OrbitalCompileError`:
+
+```lisp
+(const tax-rate 0.10)
+(set tax-rate 0.20)              ; cannot assign to constant 'tax-rate'
+```
+
+```lisp
+(const tax-rate 0.10)
+(let tax-rate 0.20)              ; constant 'tax-rate' cannot be redefined
+```
+
+```lisp
+(let tax-rate 0.10)
+(const tax-rate 0.20)            ; constant 'tax-rate' is already defined in this scope
+```
+
+Constants can also be members of a type or class:
+
+```lisp
+(type Invoice
+    (const tax-rate 0.10)
+    (let total: decimal 0)
+    (async fn tax (): decimal
+        (return (* self.total self.tax-rate))))
+```
+
+Constant rules:
+
+- The check is at compile time only. A constant compiles to an ordinary Python variable, so Python code can still change it.
+- A module, a function, a lambda and a type or class body each have their own scope. `if`, `while`, `for` and `collect` do not, so a constant can be defined only once across the branches of an `if`.
+- An inner scope can reuse the name for its own `let`, `const` or parameter. `set` without such a definition refers to the outer constant and is rejected, even if the constant is defined later in the file.
+- For members, the compiler checks `(set self.tax-rate ...)` inside the type or class and `(set Invoice.tax-rate ...)`. This includes constants inherited from a type or class in the same file. A descendant can redefine an inherited constant. It does not detect assignment through another variable, such as `(set invoice.tax-rate ...)`.
+- Only the binding is constant. If the value is an object, its members can still be assigned.
 
 ## 7. Operators
 
@@ -282,6 +331,8 @@ Type constructors must be registered and validate their argument counts and valu
 
 ## 10. Functions
 
+Prefer `async fn`, the standard way to define functions and methods. Plain `fn` remains valid and is needed for code that cannot use `await`: the top level of a module, lambdas, property accessors and parameter defaults can call only synchronous functions.
+
 The canonical definition keyword is `fn`. Neither `defn` nor `defun` is part of the core grammar.
 
 ```ebnf
@@ -300,27 +351,30 @@ parameter       = identifier, ":", type-expression,
 ### Function
 
 ```lisp
-(fn calculate-total (quantity: int price: decimal): decimal
+(async fn calculate-total (quantity: int price: decimal): decimal
     (return (* quantity price)))
 ```
 
 ### Function invocation
 
 ```lisp
-(calculate-total 10 25.50)
+(async fn show-total ()
+    (print (await (calculate-total 10 25.50))))
 ```
+
+Calling an asynchronous function gives an awaitable, so its result is read with `await`. A synchronous function is called without it: `(calculate-total 10 25.50)`.
 
 ### Default parameters
 
 ```lisp
-(fn calculate-discount (total: decimal rate: decimal = 0.10): decimal
+(async fn calculate-discount (total: decimal rate: decimal = 0.10): decimal
     (return (* total rate)))
 ```
 
-### Static and asynchronous functions
+### Static functions and await
 
 ```lisp
-(static fn validate (value: decimal): bool
+(static async fn validate (value: decimal): bool
     (return (> value 0)))
 
 (async fn find-partner (id: int): #res-partner
@@ -342,7 +396,7 @@ Function rules:
 - `await` is valid only within an asynchronous context. A nested synchronous lambda does not inherit the surrounding asynchronous context.
 - The asynchronous return annotation describes the awaited result, not the awaitable wrapper.
 
-The baseline parser recognizes defaults, static and asynchronous modifiers, but these runtime contracts still require compiler support.
+Defaults and the static and asynchronous modifiers are implemented by the parser and the Python compiler. See [Async functions](async.md) for `async fn` and `await`.
 
 ## 11. Lambdas
 
@@ -422,6 +476,7 @@ event.next
 ```
 
 - `.` is the only member-access operator: `obj.member` reads a member of an instance (`self.total`), a type (`Partner.get`) or a context value (`event.next`). Paths chain from left to right: `self.customer.name` is the `name` of `self.customer`.
+- `super.member` reads a member of the ancestor, and `(super.method args...)` calls one. `(super)` gives the ancestor object itself. See [Calling the ancestor](classes.md#calling-the-ancestor).
 - There are no spaces around `.`; `self . total` is three symbols.
 - `->` is not an Orbital operator; `self->total` is a syntax error.
 - `#name` denotes a registry reference. It is resolved according to the expected type and namespace of its syntactic context.
@@ -435,36 +490,82 @@ decorator       = "(", decorator-name, { expression },
                   { named-argument }, ")" ;
 
 decorated-type  = { decorator }, type-definition ;
-type-definition = "(", "type", identifier, { type-member }, ")" ;
+type-definition = "(", "type", identifier, [ [ "extends" ], path ],
+                  { type-member }, ")" ;
 
-type-member     = binding | decorated-property | decorated-function ;
+decorated-class = { decorator }, class-definition ;
+class-definition = "(", "class", identifier, [ [ "extends" ], path ],
+                   { type-member }, ")" ;
+
+type-member     = binding | constant | decorated-property | decorated-function ;
 
 decorated-property = { decorator }, property-definition ;
 
 property-definition = "(", "property", identifier, ":", type-expression,
-                       [ property-initialization ],
+                       accessor, [ accessor ],
                        { named-argument }, ")" ;
 
-property-initialization = expression | accessor, [ accessor ] ;
 accessor        = "(", ( "get" | "set" ), lambda, ")" ;
 ```
 
 A decorator precedes its target declaration, in source order. Each decorator is registered by the subsystem responsible for its semantics.
 
+### Type
+
 ```lisp
 (type Money
-    (property amount: decimal 0)
-    (property currency: string "BRL"))
+    (let amount: decimal 0)
+    (let currency: string "BRL"))
 ```
 
-### Computed property
+`type` declares a Python dataclass. Its fields are the `let` members that have a type, so instances are compared by value.
+
+### Class
+
+```lisp
+(class Cart
+    (let total: decimal 0)
+    (async fn add (amount: decimal)
+        (set self.total (+ self.total amount))))
+```
+
+`class` declares a regular Python class, whose instances are compared by identity. It accepts the same members as `type`.
+
+### Inheritance
+
+A type can extend another type, and a class can extend another class. The ancestor follows the name, and the word `extends` is optional:
+
+```lisp
+(type Price extends Money
+    (let discount: decimal 0))
+
+(class SpecialCart extends Cart
+    (let discount: decimal 0))
+```
+
+`extends` is a keyword only in this position. A type or class has at most one ancestor.
+
+A method can call the one it replaces with `super`:
+
+```lisp
+(class LoggedCart extends Cart
+    (async fn add (amount: decimal)
+        (print "adding" amount)
+        (await (super.add amount))))
+```
+
+`super` is reserved: it cannot name a variable, parameter, function or member. It is valid only in non-static methods and property accessors of a `type`, `class` or `model`, including lambdas inside them.
+
+Both forms are valid only at the top level of a program. See [Types and classes](classes.md) for the generated Python and the differences between them.
+
+### Property
 
 ```lisp
 (property total: decimal
     (get (=> (* self.quantity self.price))))
 ```
 
-A property may have an initializer or accessors, not both. Accessor kinds must be unique. In a property initializer position, `(get ...)` and `(set ...)` denote accessor declarations and must wrap a lambda.
+A property has a `get` accessor, a `set` accessor or both, each at most once and wrapping a lambda. It cannot have an initial value. Declare a stored value with `let`, as in `(let quantity: int 1)`.
 
 Decorators such as these can be supplied by the corresponding runtime components:
 
@@ -474,9 +575,11 @@ Decorators such as these can be supplied by the corresponding runtime components
     (set self.state "approved"))
 
 (@event)
-(fn confirm ()
+(async fn confirm ()
     (set self.state "confirmed"))
 ```
+
+`approve` uses plain `fn` because `orun.db.transaction.atomic`, used as a decorator, supports only synchronous functions. Around an `async fn`, the transaction would end before the body runs.
 
 The presence of a decorator does not itself implement transactions or events. `@event` without a name is intended to use the method name as its local event identity. The event subsystem is responsible for name resolution and continuation through `event.next`; listener syntax is not included here.
 
@@ -492,10 +595,10 @@ A model is declared directly:
 model-definition = "(", "model", identifier,
                    { model-member }, ")" ;
 
-model-extension  = "(", "extend", reference,
+model-extension  = "(", "extend", ( identifier | reference ),
                    { model-member }, ")" ;
 
-model-member     = binding | decorated-field
+model-member     = binding | constant | decorated-field
                  | decorated-property | decorated-function ;
 
 decorated-field  = { decorator }, field-definition ;
@@ -506,7 +609,7 @@ field-definition = "(", "field", identifier, ":", type-expression,
 
 ### Fields and properties
 
-`field` declares a field managed by the Orbe ORM. `property` remains a language-level instance property, including computed properties defined through accessors, and does not itself declare an ORM field. A field can be persisted or computed according to the ORM's registered field schema.
+`field` declares a field managed by the Orbe ORM. `property` is a language-level property defined by its accessors, and `let` with a type is a plain instance attribute. Neither declares an ORM field. A field can be persisted or computed according to the ORM's registered field schema.
 
 A field requires a name and a type. An optional positional expression specifies its default value. Further named arguments are field metadata; valid keys, argument types and their meaning are determined by the registered ORM field type rather than by the core reader.
 
@@ -543,17 +646,17 @@ A registered model reference in the type position allows the ORM to resolve the 
     (fn approve ()
         (set self.state "approved"))
 
-    (fn requires-approval (): bool
+    (async fn requires-approval (): bool
         (return (> self.total 1000))))
 ```
 
 ### Extend an existing model
 
 ```lisp
-(extend #res-partner
+(extend res-partner
     (field credit-limit: decimal 0)
 
-    (fn has-credit (): bool
+    (async fn has-credit (): bool
         (return (> self.credit-limit 0))))
 ```
 
@@ -561,13 +664,16 @@ Semantics:
 
 - `model res-partner` defines the model with globally unique canonical identity `res-partner`.
 - `#res-partner` refers to that identity.
-- `extend #res-partner` extends an existing model.
+- `extend res-partner` extends an existing model. The prefix in `extend #res-partner` is optional.
+- A dotted model name requires the prefix, as in `(extend #res.partner ...)`. This selects the exact registered name `res.partner`.
+- An extension can add class attributes with untyped `let` and `const`, instance attributes with typed `let`, and accessors with `property`. See [attributes and properties](models.md#attributes-and-properties).
+- `extend` compiles to a Python helper class with `helper=True`. A method whose Python name already exists on the target or an ancestor causes an `OrbitalCompileError`. See [Orbital models](models.md).
 - No separate Python class name is declared by the developer; the compiler may derive one.
-- `type` remains available for non-ORM types; it is not an alternative syntax for declaring a model.
+- `type` and `class` remain available for non-ORM types; neither is an alternative syntax for declaring a model.
 - The former model decorator is removed from the target language grammar.
 - ORM fields are declared with `field`, not `property`. Field metadata and defaults are validated by the ORM compiler. Language properties and methods retain their own semantics. Model extensions must resolve to existing registered models and preserve their type and resource constraints.
 
-The direct `model` declaration is the newly adopted architectural syntax. The original v0.1 parser does not yet implement it as a dedicated declaration form.
+The ORM extension parses both declarations. The Python compiler supports [extending a registered model](python.md#extending-a-registered-model). It compiles `model` to a regular `orun.db.models.Model` subclass.
 
 ### Root-level model rules
 
@@ -651,11 +757,13 @@ A valid grammar or Python AST is not a security boundary. Only the authorized co
 | --- | --- |
 | S-expressions, symbols, literals, references | v0.1 lexical baseline |
 | `let`, `set`, `if`, `return`, `fn`, `=>` | v0.1 syntactic baseline |
-| `type`, `property`, `extend` | v0.1 syntactic baseline |
-| Direct `model` and ORM `field` definitions | Newly adopted; compiler support required |
+| `const` | Implemented; checked at compile time only |
+| `type`, `class`, `property`, `extend` and fields in `extend` | Implemented; see [Types and classes](classes.md) and [Orbital models](models.md) |
+| Direct `model` definitions | Parsed only |
 | Root-level `rule` declarations | Qualified names required at file scope |
 | Modular semantic definition registry | Architectural direction; implementation required |
-| Static/async functions and parameterized types | v0.1 syntax; runtime contracts require validation |
+| Static/async functions | Implemented; see [Async functions](async.md) |
+| Parameterized types | v0.1 syntax; runtime contracts require validation |
 | `for`, `while`, `collect` | Provisional v0.1 syntax |
 | Query syntax | v0.1 syntax; ORM compiler required |
 | Operator contracts, exact result types, block expressions | Further semantic decisions required |

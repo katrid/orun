@@ -20,7 +20,8 @@ Built-in bodies:
 
 | Body | Defined by | Members |
 | --- | --- | --- |
-| `type` | `core` | `let`, `property`, `fn` (with `static`/`async`) |
+| `type` | `core` | `let`, `const`, `property`, `fn` (with `static`/`async`) |
+| `class` | `core` | everything in `type` |
 | `model` | `orun.orbital.models` | everything in `type`, plus `field` |
 
 A body can extend other bodies: it accepts their members too, including members added to them later by other extensions.
