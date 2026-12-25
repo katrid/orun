@@ -1,14 +1,13 @@
 # Folder metadata and behavior
 
 **Status — Python API proposal for review.** The [Model.Admin instrument](models.md)
-stores the model's folder metadata. The sidebar combines three groups that
+stores the model's folder metadata. The sidebar combines two groups that
 share a visual hierarchy but have different owners and write behavior.
 
 | Group | Source | Effect of dropping a record |
 | --- | --- | --- |
 | System folders | Developer definitions in `Model.Admin.Folders` | Only the operation explicitly supported by the destination |
 | Categories | Model relationships selected by `Model.Admin.categories` | Changes shared business data |
-| My Folders | Private folders enabled by `Model.Admin.personal_folders` | Adds a private association only |
 
 ## System folders
 
@@ -49,7 +48,7 @@ and visibility. Keep user-specific results off the shared class.
 
 Use the method name as the folder key within the model, independent of
 the translated caption. Adding a folder to a child model must leave its
-parent and siblings unchanged. Load categories and personal folders separately.
+parent and siblings unchanged. Load categories separately.
 
 During model preparation, check for duplicate keys, invalid field references
 and unresolved providers. Report the model and folder key for each error.
@@ -63,7 +62,7 @@ by default.
 | --- | --- | --- |
 | Active | Active customers | Default selection |
 | Inactive | Inactive customers | Replaces the active selection |
-| Starred | Customers starred by the current user | Membership is personal |
+| Starred | Customers starred by the current user | Uses the `starred` provider |
 | Drafts | Accessible customer drafts | Opens a draft editor |
 | Deleted | Recoverable customer records | Offer only when a recovery provider exists |
 
@@ -104,24 +103,10 @@ single-valued category replaces the previous value. Dropping onto a
 many-to-many category adds a membership and preserves the others.
 Apply normal write permissions, validation and business rules.
 
-## My Folders
-
-Scope the hierarchy to the current user and model within the tenant.
-Each action shows only associated records within its permitted dataset.
-A user can place the same record in several folders. Repeating a drop
-creates no duplicate membership.
-
-Creating, renaming or deleting a personal folder affects only the owner's
-organization. Removing a membership leaves the business record unchanged.
-Deleting a folder never deletes its records. These operations must not
-trigger business-record updates or change active status.
-
 ## Review scenarios
 
 - A user opens Inactive from Customers and sees no suppliers.
 - A saved draft with a missing required field reopens for editing. Promotion
   fails validation and leaves the draft intact.
 - Two users open the same customer. A category change is visible to both
-  users with access. A private folder assignment is visible only to its owner.
-- After access is revoked, a personal folder reveals neither the record
-  nor its presence in the count.
+  users with access.
