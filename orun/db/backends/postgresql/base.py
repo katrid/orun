@@ -300,6 +300,8 @@ class PostgresErrorWrapper(DatabaseErrorWrapper):
                 new_exc = orun.db.utils.UniqueViolation(*exc_value.args)
             elif exc_type is Database.errors.NotNullViolation:
                 new_exc = orun.db.utils.NotNullViolation(*exc_value.args)
+            elif exc_type is Database.errors.ForeignKeyViolation:
+                new_exc = orun.db.utils.ForeignKeyViolation(*exc_value.args)
             else:
                 new_exc = orun.db.utils.IntegrityError(*exc_value.args)
             new_exc.constraint_name = exc_value.diag.constraint_name
