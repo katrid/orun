@@ -90,7 +90,51 @@ subscriptions while keeping the sender and arguments separate.
 
 ## ORM lifecycle
 
-Registering `model.delete` alone does not connect it to
-[`Model.delete()`](../../orun/db/models/base.py). The ORM must explicitly
-dispatch the event or decorate the method. See the
-[event registration and dispatch guide](../events.md) for the general API.
+### Deletion events
+
+**Proposed contract.** The current [model](../../orun/db/models/base.py)
+and [deletion collector](../../orun/db/models/deletion.py) do not yet
+emit these events. Registering a listener alone does not enable them.
+
+**Only records directly targeted by the delete operation trigger events.**
+Child records removed by a cascade trigger neither `model.delete` nor
+`model.delete.bulk`. This rule applies at every level of the cascade.
+
+Use `model.delete` for business rules tied to a direct `record.delete()`
+call. Use `model.delete.bulk` for cleanup across both instance and queryset
+deletions. Bulk includes batches of one.
+
+| Successful operation | `model.delete` | `model.delete.bulk` |
+| --- | --- | --- |
+| `record.delete()` | Once for the record | One batch for that record |
+| `queryset.delete()` matching one record | No | One batch containing that ID |
+| `queryset.delete()` matching many records | No | Once per nonempty batch of targeted records |
+| Child records removed by a cascade | No | No |
+| Queryset matching no records | No | No |
+| Direct SQL outside the ORM | No | No |
+
+For example, `order.delete()` emits both events for the order. If the ORM
+also deletes three order lines, those lines trigger no additional events.
+The bulk payload contains only the order ID. Calling `line.delete()`
+directly makes that line the main record, so both events apply to it.
+
+A folder cleanup listener on `model.delete.bulk` receives no IDs for
+cascaded children. If children have their own folder memberships, provide
+separate cleanup for those associations.
+
+### Bulk deletion payload and timing
+
+The proposed `BulkDeleteEvent` exposes the directly targeted model class as
+`event.sender` and a tuple of directly targeted, deleted primary keys as `event.ids`.
+The individual `ModelEvent` exposes the record instance as `event.sender`.
+The registry matches these names independently.
+
+The collector must preserve the IDs before clearing instance primary keys
+and notify listeners after each successful batch of directly targeted records, inside the same
+transaction. A listener failure must roll back the deletion. Fast deletion
+paths must also capture only directly targeted IDs when bulk listeners are present.
+
+For an `@after('model.delete.bulk')` handler to run, the collector must
+bind the batch operation to the event or explicitly run its after phase.
+The current `dispatch_event()` helper only broadcasts to ordinary listeners.
+See the [event dispatch guide](../events.md).
