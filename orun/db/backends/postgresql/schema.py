@@ -1,4 +1,4 @@
-import psycopg2
+from psycopg import sql
 
 from orun.db.backends.base.schema import BaseDatabaseSchemaEditor
 from orun.db import metadata
@@ -25,8 +25,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
     def quote_value(self, value):
         if isinstance(value, str):
             value = value.replace('%', '%%')
-        # getquoted() returns a quoted bytestring of the adapted value.
-        return psycopg2.extensions.adapt(value).getquoted().decode()
+        return sql.Literal(value).as_string(self.connection.connection)
 
     def post_create_database(self):
         if self.connection.accent_insensitive:

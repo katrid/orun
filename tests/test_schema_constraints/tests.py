@@ -77,7 +77,7 @@ class TestSQLiteConstraintSql(SimpleTestCase):
         self.assertNotIn('DEFERRABLE', sql)
 
 
-@unittest.skipUnless(importlib.util.find_spec('psycopg2'), 'psycopg2 is not installed')
+@unittest.skipUnless(importlib.util.find_spec('psycopg'), 'psycopg is not installed')
 class TestPostgreSQLConstraintSql(SimpleTestCase):
     def setUp(self):
         from orun.db.backends.postgresql.schema import DatabaseSchemaEditor

@@ -241,7 +241,7 @@ The error is raised as `orun.db.utils.ForeignKeyViolation`, a subclass of
 | `db_message` | the original database message, set only when it was replaced |
 
 When the message is replaced, the driver's exception (for example
-`psycopg2.errors.ForeignKeyViolation`) is no longer chained to the error, so logs
+`psycopg.errors.ForeignKeyViolation`) is no longer chained to the error, so logs
 and tracebacks show only the friendly message. Use `db_message` to see the
 original one.
 

@@ -1,4 +1,4 @@
-from psycopg2.extras import Inet
+from psycopg import ClientCursor, Error
 
 from orun.conf import settings
 from orun.db import NotSupportedError
@@ -216,11 +216,14 @@ class DatabaseOperations(BaseDatabaseOperations):
             return ['DISTINCT'], []
 
     def last_executed_query(self, cursor, sql, params):
-        # http://initd.org/psycopg/docs/cursor.html#cursor.query
-        # The query attribute is a Psycopg extension to the DB API 2.0.
-        if cursor.query is not None:
-            return cursor.query.decode()
-        return None
+        if params is None:
+            return sql
+        try:
+            with ClientCursor(cursor.connection) as renderer:
+                return renderer.mogrify(sql, params)
+        except (Error, TypeError, ValueError):
+            # Debug logging must preserve the original execution error.
+            return sql
 
     def fetch_returned_insert_rows(self, cursor):
         """
@@ -253,11 +256,6 @@ class DatabaseOperations(BaseDatabaseOperations):
 
     def adapt_timefield_value(self, value):
         return value
-
-    def adapt_ipaddressfield_value(self, value):
-        if value:
-            return Inet(value)
-        return None
 
     def subtract_temporals(self, internal_type, lhs, rhs):
         if internal_type == 'DateField':

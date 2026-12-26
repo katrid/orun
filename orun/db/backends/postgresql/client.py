@@ -22,7 +22,7 @@ class DatabaseClient(BaseDatabaseClient):
 
         host = conn_params.get('host', '')
         port = conn_params.get('port', '')
-        dbname = conn_params.get('database', '')
+        dbname = conn_params.get('dbname', '')
         user = conn_params.get('user', '')
         passwd = conn_params.get('password', '')
 

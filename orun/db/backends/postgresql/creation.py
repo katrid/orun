@@ -1,6 +1,6 @@
 import sys
 
-from psycopg2 import errorcodes
+from psycopg.errors import DuplicateDatabase
 
 from orun.db.backends.base.creation import BaseDatabaseCreation
 from orun.db.backends.utils import strip_quotes
@@ -41,7 +41,7 @@ class DatabaseCreation(BaseDatabaseCreation):
                 return
             super()._execute_create_test_db(cursor, parameters, keepdb)
         except Exception as e:
-            if getattr(e.__cause__, 'pgcode', '') != errorcodes.DUPLICATE_DATABASE:
+            if not isinstance(e.__cause__, DuplicateDatabase):
                 # All errors except "database already exists" cancel tests.
                 self.log('Got an error creating the test database: %s' % e)
                 sys.exit(2)

@@ -1,11 +1,8 @@
-"""
-PostgreSQL database backend for Orun.
-
-Requires psycopg 2: http://initd.org/projects/psycopg2
-"""
+"""PostgreSQL database backend for Orun using Psycopg 3."""
 
 import threading
 import warnings
+from collections import deque
 
 from orun.conf import settings
 from orun.core.exceptions import ImproperlyConfigured
@@ -14,50 +11,25 @@ from orun.db.backends.base.base import BaseDatabaseWrapper
 from orun.db.utils import DatabaseError as WrappedDatabaseError, DatabaseErrorWrapper
 import orun.db.utils
 from orun.utils.functional import cached_property
-from orun.utils.safestring import SafeText
 from orun.utils.version import get_version_tuple
 
 try:
-    import psycopg2 as Database
-    import psycopg2.extensions
-    import psycopg2.extras
-    import psycopg2.errors
+    import psycopg as Database
 except ImportError as e:
-    raise ImproperlyConfigured("Error loading psycopg2 module: %s" % e)
+    raise ImproperlyConfigured("Error loading psycopg module: %s" % e) from e
 
+if get_version_tuple(Database.__version__) < (3, 2):
+    raise ImproperlyConfigured("Psycopg 3.2 or newer is required.")
 
-def psycopg2_version():
-    version = psycopg2.__version__.split(' ', 1)[0]
-    return get_version_tuple(version)
+from psycopg.types.string import TextLoader
 
-
-PSYCOPG2_VERSION = psycopg2_version()
-
-if PSYCOPG2_VERSION < (2, 5, 4):
-    raise ImproperlyConfigured("psycopg2_version 2.5.4 or newer is required; you have %s" % psycopg2.__version__)
-
-
-# Some of these import psycopg2, so import them after checking if it's installed.
 from .client import DatabaseClient                          # NOQA isort:skip
 from .creation import DatabaseCreation                      # NOQA isort:skip
 from .features import DatabaseFeatures                      # NOQA isort:skip
 from .introspection import DatabaseIntrospection            # NOQA isort:skip
 from .operations import DatabaseOperations                  # NOQA isort:skip
 from .schema import DatabaseSchemaEditor                    # NOQA isort:skip
-from .utils import utc_tzinfo_factory                       # NOQA isort:skip
-
-psycopg2.extensions.register_adapter(SafeText, psycopg2.extensions.QuotedString)
-psycopg2.extras.register_uuid()
-
-# Register support for inet[] manually so we don't have to handle the Inet()
-# object on load all the time.
-INETARRAY_OID = 1041
-INETARRAY = psycopg2.extensions.new_array_type(
-    (INETARRAY_OID,),
-    'INETARRAY',
-    psycopg2.extensions.UNICODE,
-)
-psycopg2.extensions.register_type(INETARRAY)
+from .utils import Cursor, NaiveTimestamptzLoader
 
 
 class DatabaseWrapper(BaseDatabaseWrapper):
@@ -181,10 +153,13 @@ class DatabaseWrapper(BaseDatabaseWrapper):
                 )
             )
         conn_params = {
-            'database': settings_dict['NAME'] or 'postgres',
+            'dbname': settings_dict['NAME'] or 'postgres',
             **settings_dict['OPTIONS'],
         }
         conn_params.pop('isolation_level', None)
+        conn_params['client_encoding'] = 'UTF8'
+        # Orun binds parameters in DDL and SET statements as well as DML.
+        conn_params.setdefault('cursor_factory', Cursor)
         if settings_dict['USER']:
             conn_params['user'] = settings_dict['USER']
         if settings_dict['PASSWORD']:
@@ -196,29 +171,30 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         return conn_params
 
     def get_new_connection(self, conn_params):
+        level = self.settings_dict['OPTIONS'].get('isolation_level')
+        if level is not None:
+            level = Database.IsolationLevel(level)
         connection = Database.connect(**conn_params)
+        if level is not None:
+            connection.isolation_level = level
+        self.isolation_level = connection.isolation_level
 
-        # self.isolation_level must be set:
-        # - after connecting to the database in order to obtain the database's
-        #   default when no value is explicitly specified in options.
-        # - before calling _set_autocommit() because if autocommit is on, that
-        #   will set connection.isolation_level to ISOLATION_LEVEL_AUTOCOMMIT.
-        options = self.settings_dict['OPTIONS']
-        try:
-            self.isolation_level = options['isolation_level']
-        except KeyError:
-            self.isolation_level = connection.isolation_level
-        else:
-            # Set the isolation level to the value from OPTIONS.
-            if self.isolation_level != connection.isolation_level:
-                connection.set_session(isolation_level=self.isolation_level)
+        # Keep inet and inet[] results as strings for Orun fields.
+        connection.adapters.register_loader('inet', TextLoader)
+        connection.adapters.register_loader('cidr', TextLoader)
+        if not settings.USE_TZ:
+            connection.adapters.register_loader('timestamptz', NaiveTimestamptzLoader)
 
+        notices = self._notices = deque(maxlen=50)
+        connection.add_notice_handler(
+            lambda diag: notices.append(f'{diag.severity}:  {diag.message_primary}\n')
+        )
         return connection
 
     def ensure_timezone(self):
         if self.connection is None:
             return False
-        conn_timezone_name = self.connection.get_parameter_status('TimeZone')
+        conn_timezone_name = self.connection.info.parameter_status('TimeZone')
         timezone_name = self.timezone_name
         if timezone_name and conn_timezone_name != timezone_name:
             with self.connection.cursor() as cursor:
@@ -227,8 +203,6 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         return False
 
     def init_connection_state(self):
-        self.connection.set_client_encoding('UTF8')
-
         timezone_changed = self.ensure_timezone()
         if timezone_changed:
             # Commit after setting the time zone (see #17062)
@@ -239,11 +213,8 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         if name:
             # In autocommit mode, the cursor will be used outside of a
             # transaction, hence use a holdable cursor.
-            cursor = self.connection.cursor(name, scrollable=False, withhold=self.connection.autocommit)
-        else:
-            cursor = self.connection.cursor()
-        cursor.tzinfo_factory = utc_tzinfo_factory if settings.USE_TZ else None
-        return cursor
+            return self.connection.cursor(name, scrollable=False, withhold=self.connection.autocommit)
+        return self.connection.cursor()
 
     def chunked_cursor(self):
         self._named_cursor_idx += 1
@@ -270,7 +241,8 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     def is_usable(self):
         try:
             # Use a psycopg cursor directly, bypassing Orun's utilities.
-            self.connection.cursor().execute("SELECT 1")
+            with self.connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
         except Database.Error:
             return False
         else:
@@ -301,7 +273,7 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     @cached_property
     def pg_version(self):
         with self.temporary_connection():
-            return self.connection.server_version
+            return self.connection.info.server_version
 
     def call(self, proc_name: str, args=None):
         with self.cursor() as cur:
@@ -314,7 +286,7 @@ class DatabaseWrapper(BaseDatabaseWrapper):
 
     def get_notices(self):
         if self.connection is not None:
-            return self.connection.notices
+            return list(self._notices)
         return None
 
     def _wrap_database_errors(self):
@@ -323,10 +295,10 @@ class DatabaseWrapper(BaseDatabaseWrapper):
 
 class PostgresErrorWrapper(DatabaseErrorWrapper):
     def __exit__(self, exc_type, exc_value, traceback):
-        if exc_type and issubclass(exc_type, psycopg2.errors.IntegrityError):
-            if exc_type is psycopg2.errors.UniqueViolation:
+        if exc_type and issubclass(exc_type, Database.errors.IntegrityError):
+            if exc_type is Database.errors.UniqueViolation:
                 new_exc = orun.db.utils.UniqueViolation(*exc_value.args)
-            elif exc_type is psycopg2.errors.NotNullViolation:
+            elif exc_type is Database.errors.NotNullViolation:
                 new_exc = orun.db.utils.NotNullViolation(*exc_value.args)
             else:
                 new_exc = orun.db.utils.IntegrityError(*exc_value.args)
