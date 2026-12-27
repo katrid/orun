@@ -1,4 +1,4 @@
-from orun.urls import path, re_path
+from orun.urls import path
 
 from . import views
 
@@ -36,11 +36,4 @@ urlpatterns = [
     path('admin/api/report/<str:qualname>/', views.api.admin_report_api),
     path('admin/api/heartbeat/', views.client.heartbeat),
     path('admin/api/call/<service>/<meth>', views.api.call),
-
-    # help center
-    path('admin/help-center/', views.help.help_center),
-    path('admin/help-center/toc/', views.help.toc),
-    path('admin/help-center/get/', views.help.get_content),
-    path('admin/help-center/schema', views.help.get_schema),
-    re_path(r'admin/help-center/docs/images/(?P<app_name>[^\/]+)/(?P<path>.+)', views.help.get_image),
 ]
