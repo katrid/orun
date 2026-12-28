@@ -1,0 +1,54 @@
+; invoice.orb: an example Orbital program.
+;
+; Importing it runs the program and prints an invoice:
+;
+;     import orun.orbital.importer
+;     orun.orbital.importer.install()
+;     import invoice
+;
+; The expected output is in invoice.out.
+
+(type Line
+    (property description: string "")
+    (property quantity: int 1)
+    (property price: decimal 0)
+    (property total: decimal
+        (get (=> (round (* self.quantity self.price) 2))))
+
+    (fn show ()
+        (print self.description self.quantity "x" self.price "=" self.total)))
+
+; Orders of 500 or more get 10% off.
+(fn discount-rate (subtotal: decimal): decimal
+    (if (>= subtotal 500)
+        (return 0.10)
+        (return 0)))
+
+(let keyboard (Line :description "Keyboard" :quantity 2 :price 49.90))
+(let monitor (Line :description "Monitor" :quantity 1 :price 899.00))
+(let cable (Line :description 'USB-C cable' :quantity 3 :price 12.50))
+
+(print "Invoice")
+(print "-------")
+(keyboard.show)
+(monitor.show)
+(cable.show)
+
+(let subtotal (+ keyboard.total monitor.total cable.total))
+(let discount (round (* subtotal (discount-rate subtotal)) 2))
+(let total (- subtotal discount))
+
+(print)
+(print "Subtotal:" subtotal)
+(print "Discount:" discount)
+(print "Total:" total)
+(print "Most expensive line:" (max keyboard.total monitor.total cable.total))
+
+(print)
+(print "Payment in 3 installments:")
+(let installment (round (/ total 3) 2))
+(let n 1)
+(while (<= n 3)
+    (print n installment)
+    (set n (+ n 1)))
+(print "Paid in full:" (= (* installment 3) total))

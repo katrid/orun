@@ -1,0 +1,40 @@
+<html class="report">
+<head>
+  <link href="/static/admin/katrid/style.css" rel="stylesheet">
+  <style>
+    @page {
+        size: A4;
+    }
+    .table td {
+        white-space: normal;
+    }
+  </style>
+</head>
+<body>
+
+<div class="report-title">
+  <table>
+    <tr>
+      <td class="report-title-logo">
+        {% if company.image %}
+        <img src="{{ encode_image_file(company.image.path) }}">
+        {% endif %}
+      </td>
+      <td>
+        <h1>{{ report_title }}</h1>
+        <p>{{ company.report_header }}</p>
+      </td>
+      <td class="text-right">
+        <h4 class="report-params">{{ display_params }}</h4>
+      </td>
+    </tr>
+  </table>
+</div>
+
+
+<div class="row">
+  {{ content|safe }}
+</div>
+
+</body>
+</html>

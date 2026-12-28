@@ -1,0 +1,129 @@
+<form>
+
+  <div class="d-flex">
+    <div class="flex-shrink-0">
+      <field name="image" nolabel ng-empty-image="(record.company_type === 'individual' && '/static/admin/assets/img/avatar.png') || ('/static/admin/assets/img/no-image.png')"/>
+    </div>
+    <div class="flex-grow-1">
+      <h3 class="row">
+        <field name="name" cols="12" class="form-control-lg" nolabel="placeholder"/>
+      </h3>
+      <div class="row">
+        <field name="company_type" cols="3"/>
+        <field name="parent" caption="{{ _('Company') }}" cols="9"/>
+      </div>
+    </div>
+  </div>
+
+  <div class="clearfix"/>
+  <fieldset class="col-sm-6">
+    <legend><span class="fa fa-map-marker fa-fw"/> {{ _('Address') }}</legend>
+    <div class="row">
+      <label class="col-sm-12"><a class="float-right" href="https://maps.google.com" target="_blank">{{ _('View on google maps') }}</a></label>
+      <field name="zip" cols="4" nolabel="placeholder"/>
+      <field name="city" cols="8" nolabel="placeholder"/>
+      <field name="state" cols="6" nolabel="placeholder"/>
+      <field name="country" cols="6" nolabel="placeholder"/>
+      <field name="address" cols="12" nolabel="placeholder"/>
+      <field name="address_2" cols="12" nolabel="placeholder"/>
+    </div>
+  </fieldset>
+  <fieldset class="col-sm-6">
+    <legend>{{ _('Details') }}</legend>
+    <div class="row">
+      <field name="phone" icon="fa fa-phone" cols="4"/>
+      <field name="fax" cols="4"/>
+      <field name="mobile" icon="fa fa-mobile" cols="4"/>
+      <field name="website" icon="fa fa-globe" cols="12"/>
+      <field name="email" cols="12" icon="fa fa-envelope"/>
+      <field name="title" v-show="company_type"/>
+      <field name="tags" cols="12"/>
+    </div>
+  </fieldset>
+  <tabset>
+    <tab>
+      <tab-heading>{{ _('Contacts & Addresses') }}</tab-heading>
+      <field name="children" nolabel view-mode="card" editor="dialog">
+        <template>
+          <card>
+            <field name="color"/>
+            <field name="name"/>
+            <field name="email"/>
+            <field name="address"/>
+            <field name="country"/>
+            <field name="image"/>
+
+            <div>
+              <div class="card-image">
+                <img :src="record.image || ((record.company_type === 'company' && '/static/admin/assets/img/no-image-company.png') || '/static/admin/assets/img/avatar.png')"/>
+              </div>
+              <div class="card-details">
+                <strong>
+                  <field name="name"/>
+                </strong>
+                <ul>
+                  <li v-if="record.email"><span class="fa fa-envelope fa-fw"/> <field name="email"/></li>
+                </ul>
+              </div>
+            </div>
+
+          </card>
+          
+          <form caption="Contact / Address">
+            <div class="col-12">
+              <field name="contact_type" required="required" widget="radio" class="radio-inline"/>
+            </div>
+            <hr/>
+            <fieldset class="col-sm-12">
+              <div class="row">
+                <field name="name" caption="Contact Name" ng-required="record.contact_type === 'contact'"/>
+                <field name="title"/>
+                <field name="email"/>
+                <field name="phone"/>
+                <field name="mobile"/>
+                <field name="comments"/>
+              </div>
+            </fieldset>
+            <fieldset class="col-sm-12">
+              <legend><span class="fa fa-map-marker fa-fw"/> {{ _('Address') }}</legend>
+              <div class="row">
+                <field name="address" cols="12" nolabel="placeholder"/>
+                <field name="address_2" cols="12" nolabel="placeholder"/>
+                <field name="zip" cols="4" nolabel="placeholder"/>
+                <field name="city" cols="8" nolabel="placeholder"/>
+                <field name="state" cols="6" nolabel="placeholder"/>
+                <field name="country" cols="6" nolabel="placeholder"/>
+              </div>
+            </fieldset>
+          </form>
+        </template>
+      </field>
+    </tab>
+    <tab>
+      <tab-heading>{{ _('Additional Data') }}</tab-heading>
+      <field name="is_employee"/>
+      <field name="birthdate"/>
+      <field name="barcode"/>
+      <field name="language"/>
+    </tab>
+    <tab>
+      <tab-heading>{{ _('Sales & Purchases') }}</tab-heading>
+      <fieldset class="col-sm-6">
+        <legend>{{ _('Sales') }}</legend>
+        <div class="row">
+          <field name="is_customer" cols="12"/>
+        </div>
+      </fieldset>
+      <fieldset class="col-sm-6">
+        <legend>{{ _('Purchases') }}</legend>
+        <div class="row">
+          <field name="is_supplier" cols="12"/>
+        </div>
+      </fieldset>
+    </tab>
+    <tab>
+      <tab-heading>{{ _('Notes') }}</tab-heading>
+      <field name="comments" nolabel="true" cols="12"/>
+    </tab>
+  </tabset>
+</form>

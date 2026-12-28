@@ -1,0 +1,40 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: orun\n"
+"Report-Msgid-Bugs-To: \n"
+"language/pt_BR/)\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: pt_BR\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Logout"
+msgstr "Finalizar Sessão"
+
+msgid "Preferences"
+msgstr "Preferências"
+
+msgid "(Undefined)"
+msgstr "(Indefinido)"
+
+msgid "Old Password"
+msgstr "Senha Antiga"
+
+msgid "New Password"
+msgstr "Nova Senha"
+
+msgid "Confirm Password"
+msgstr "Confirmar Senha"
+
+msgid "User Report"
+msgstr "Relatório do Usuário"
+
+msgid "Uncategorized"
+msgstr "Sem Categoria"
+
+msgid "%s records imported successfully."
+msgstr "%s registros importados com sucesso."
+
+msgid "The following fields were not found in the model: %s"
+msgstr "Os seguintes campos não foram encontrados no modelo: %s"

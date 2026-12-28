@@ -1,0 +1,19 @@
+<form>
+  <div class="d-flex">
+    <div class="flex-shrink-0">
+      <field name="image" label="Image"/>
+    </div>
+    <div class="flex-grow-1">
+      <div class="row">
+        <field name="name"/>
+      </div>
+    </div>
+  </div>
+  <tabset>
+    <tab>
+      <tab-heading>Impressão de Documentos</tab-heading>
+      <field name="report_footer"/>
+      <field name="report_header"/>
+    </tab>
+  </tabset>
+</form>

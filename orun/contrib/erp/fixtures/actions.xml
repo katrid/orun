@@ -1,0 +1,68 @@
+<?xml version="1.1" encoding="UTF-8"?>
+<data>
+  <action id="action.view.ui.action" type="ui.action.window" name="Actions" model="ui.action">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.ui.action.window" type="ui.action.window" name="Window Actions" model="ui.action.window">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.ui.action.view" type="ui.action.window" name="View Actions" model="ui.action.view">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.ui.action.server" type="ui.action.window" name="Server Actions" model="ui.action.server">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.automations" type="ui.action.window" name="Automations" model="admin.automation">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.ir.model" type="ui.action.window" name="Models" model="ir.model">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.ir.field" type="ui.action.window" name="Fields" model="ir.model.field">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.ui.menu" type="ui.action.window" name="Menu" model="ui.menu">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.ui.view" type="ui.action.window" name="Views" model="ui.view">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.auth.user" type="ui.action.window" name="Users" model="auth.user">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.auth.group" type="ui.action.window" name="Groups" model="auth.group">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.auth.rule" type="ui.action.window" name="Rules" model="auth.rule">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.res.company" type="ui.action.window" name="Companies" model="res.company">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.res.customer" type="ui.action.window" name="Customers" model="res.partner">
+    <field name="view_mode">card,list,form</field>
+    <field name="context">{"default_is_customer": 1}</field>
+    <field name="domain">{"is_customer": 1}</field>
+  </action>
+  <action id="action.view.res.vendor" type="ui.action.window" name="Vendors" model="res.partner">
+    <field name="view_mode">card,list,form</field>
+    <field name="context">{"default_is_supplier": 1}</field>
+    <field name="domain">{"is_supplier": 1}</field>
+  </action>
+  <action id="action.view.ui.action.client" type="ui.action.window" name="Client Actions" model="ui.action.client">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.ui.action.report" type="ui.action.window" name="Reports" model="ui.action.report">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="action.view.auth.permission-manager" type="ui.action.client" name="Permission Manager">
+    <field name="tag">katrid.admin.PermissionManager</field>
+  </action>
+  <action id="admin.action.view.cron" type="ui.action.window" name="Job Scheduler" model="admin.cron">
+    <field name="view_mode">list,form</field>
+  </action>
+  <action id="erp.admin.SequenceAction" type="ui.action.window" name="Sequence" model="ir.sequence">
+    <field name="view_mode">list,form</field>
+  </action>
+  <delete id="action.view.ir.query.category"/>
+</data>

@@ -1,0 +1,312 @@
+"""PostgreSQL database backend for Orun using Psycopg 3."""
+
+import threading
+import warnings
+from collections import deque
+
+from orun.conf import settings
+from orun.core.exceptions import ImproperlyConfigured
+from orun.db import connections
+from orun.db.backends.base.base import BaseDatabaseWrapper
+from orun.db.utils import DatabaseError as WrappedDatabaseError, DatabaseErrorWrapper
+import orun.db.utils
+from orun.utils.functional import cached_property
+from orun.utils.version import get_version_tuple
+
+try:
+    import psycopg as Database
+except ImportError as e:
+    raise ImproperlyConfigured("Error loading psycopg module: %s" % e) from e
+
+if get_version_tuple(Database.__version__) < (3, 2):
+    raise ImproperlyConfigured("Psycopg 3.2 or newer is required.")
+
+from psycopg.types.string import TextLoader
+
+from .client import DatabaseClient                          # NOQA isort:skip
+from .creation import DatabaseCreation                      # NOQA isort:skip
+from .features import DatabaseFeatures                      # NOQA isort:skip
+from .introspection import DatabaseIntrospection            # NOQA isort:skip
+from .operations import DatabaseOperations                  # NOQA isort:skip
+from .schema import DatabaseSchemaEditor                    # NOQA isort:skip
+from .utils import Cursor, NaiveTimestamptzLoader
+
+
+class DatabaseWrapper(BaseDatabaseWrapper):
+    vendor = 'postgresql'
+    display_name = 'PostgreSQL'
+    # This dictionary maps Field objects to their associated PostgreSQL column
+    # types, as strings. Column-type strings can contain format strings; they'll
+    # be interpolated against the values of Field.__dict__ before being output.
+    # If a column type is set to None, it won't be included in the output.
+    data_types = {
+        'AutoField': 'serial',
+        'BigAutoField': 'bigserial',
+        'BinaryField': 'bytea',
+        'BooleanField': 'boolean',
+        'CharField': 'varchar',
+        'ChoiceField': 'varchar',
+        'DateField': 'date',
+        'DateTimeField': 'timestamp with time zone',
+        'DecimalField': 'numeric',
+        'DurationField': 'interval',
+        'FileField': 'varchar',
+        'FilePathField': 'varchar',
+        'FloatField': 'double precision',
+        'IntegerField': 'integer',
+        'BigIntegerField': 'bigint',
+        'IPAddressField': 'inet',
+        'GenericIPAddressField': 'inet',
+        'NullBooleanField': 'boolean',
+        'OneToOneField': 'integer',
+        'PositiveIntegerField': 'integer',
+        'PositiveSmallIntegerField': 'smallint',
+        'SlugField': 'varchar(%(max_length)s)',
+        'SmallIntegerField': 'smallint',
+        'TextField': 'text',
+        'TimeField': 'time',
+        'UUIDField': 'uuid',
+        'JSONField': 'jsonb',
+        'MultiChoiceField': 'text[]',
+        'ArrayField[str]': 'text[]',
+        'ArrayField[int]': 'bigint[]',
+        # New datatype style
+        'varchar': 'varchar',
+        'char': 'char',
+        'text': 'text',
+        'integer': 'integer',
+        'int': 'integer',
+        'bigint': 'bigint',
+        'smallint': 'smallint',
+        'serial': 'serial',
+        'bigserial': 'bigserial',
+        'boolean': 'boolean',
+        'datetime': 'timestamp without time zone',
+        'json': 'jsonb',
+    }
+    data_type_check_constraints = {
+        'PositiveIntegerField': '"%(column)s" >= 0',
+        'PositiveSmallIntegerField': '"%(column)s" >= 0',
+    }
+    operators = {
+        'exact': '= %s',
+        'iexact': '= UPPER(%s)',
+        'contains': 'LIKE %s',
+        'icontains': 'LIKE UPPER(%s)',
+        'regex': '~ %s',
+        'iregex': '~* %s',
+        'gt': '> %s',
+        'gte': '>= %s',
+        'lt': '< %s',
+        'lte': '<= %s',
+        'startswith': 'LIKE %s',
+        'endswith': 'LIKE %s',
+        'istartswith': 'LIKE UPPER(%s)',
+        'iendswith': 'LIKE UPPER(%s)',
+    }
+
+    # The patterns below are used to generate SQL pattern lookup clauses when
+    # the right-hand side of the lookup isn't a raw string (it might be an expression
+    # or the result of a bilateral transformation).
+    # In those cases, special characters for LIKE operators (e.g. \, *, _) should be
+    # escaped on database side.
+    #
+    # Note: we use str.format() here for readability as '%' is used as a wildcard for
+    # the LIKE operator.
+    pattern_esc = r"REPLACE(REPLACE(REPLACE({}, E'\\', E'\\\\'), E'%%', E'\\%%'), E'_', E'\\_')"
+    pattern_ops = {
+        'contains': "LIKE '%%' || {} || '%%'",
+        'icontains': "LIKE '%%' || UPPER({}) || '%%'",
+        'startswith': "LIKE {} || '%%'",
+        'istartswith': "LIKE UPPER({}) || '%%'",
+        'endswith': "LIKE '%%' || {}",
+        'iendswith': "LIKE '%%' || UPPER({})",
+        'unaccent': "unaccent({})",
+    }
+
+    Database = Database
+    SchemaEditorClass = DatabaseSchemaEditor
+    # Classes instantiated in __init__().
+    client_class = DatabaseClient
+    creation_class = DatabaseCreation
+    features_class = DatabaseFeatures
+    introspection_class = DatabaseIntrospection
+    ops_class = DatabaseOperations
+    # PostgreSQL backend-specific attributes.
+    _named_cursor_idx = 0
+
+    def get_connection_params(self):
+        settings_dict = self.settings_dict
+        # None may be used to connect to the default 'postgres' db
+        if settings_dict['NAME'] == '':
+            raise ImproperlyConfigured(
+                "settings.DATABASES is improperly configured. "
+                "Please supply the NAME value.")
+        if len(settings_dict['NAME'] or '') > self.ops.max_name_length():
+            raise ImproperlyConfigured(
+                "The database name '%s' (%d characters) is longer than "
+                "PostgreSQL's limit of %d characters. Supply a shorter NAME "
+                "in settings.DATABASES." % (
+                    settings_dict['NAME'],
+                    len(settings_dict['NAME']),
+                    self.ops.max_name_length(),
+                )
+            )
+        conn_params = {
+            'dbname': settings_dict['NAME'] or 'postgres',
+            **settings_dict['OPTIONS'],
+        }
+        conn_params.pop('isolation_level', None)
+        conn_params['client_encoding'] = 'UTF8'
+        # Orun binds parameters in DDL and SET statements as well as DML.
+        conn_params.setdefault('cursor_factory', Cursor)
+        if settings_dict['USER']:
+            conn_params['user'] = settings_dict['USER']
+        if settings_dict['PASSWORD']:
+            conn_params['password'] = settings_dict['PASSWORD']
+        if settings_dict['HOST']:
+            conn_params['host'] = settings_dict['HOST']
+        if settings_dict['PORT']:
+            conn_params['port'] = settings_dict['PORT']
+        return conn_params
+
+    def get_new_connection(self, conn_params):
+        level = self.settings_dict['OPTIONS'].get('isolation_level')
+        if level is not None:
+            level = Database.IsolationLevel(level)
+        connection = Database.connect(**conn_params)
+        if level is not None:
+            connection.isolation_level = level
+        self.isolation_level = connection.isolation_level
+
+        # Keep inet and inet[] results as strings for Orun fields.
+        connection.adapters.register_loader('inet', TextLoader)
+        connection.adapters.register_loader('cidr', TextLoader)
+        if not settings.USE_TZ:
+            connection.adapters.register_loader('timestamptz', NaiveTimestamptzLoader)
+
+        notices = self._notices = deque(maxlen=50)
+        connection.add_notice_handler(
+            lambda diag: notices.append(f'{diag.severity}:  {diag.message_primary}\n')
+        )
+        return connection
+
+    def ensure_timezone(self):
+        if self.connection is None:
+            return False
+        conn_timezone_name = self.connection.info.parameter_status('TimeZone')
+        timezone_name = self.timezone_name
+        if timezone_name and conn_timezone_name != timezone_name:
+            with self.connection.cursor() as cursor:
+                cursor.execute(self.ops.set_time_zone_sql(), [timezone_name])
+            return True
+        return False
+
+    def init_connection_state(self):
+        timezone_changed = self.ensure_timezone()
+        if timezone_changed:
+            # Commit after setting the time zone (see #17062)
+            if not self.get_autocommit():
+                self.connection.commit()
+
+    def create_cursor(self, name=None):
+        if name:
+            # In autocommit mode, the cursor will be used outside of a
+            # transaction, hence use a holdable cursor.
+            return self.connection.cursor(name, scrollable=False, withhold=self.connection.autocommit)
+        return self.connection.cursor()
+
+    def chunked_cursor(self):
+        self._named_cursor_idx += 1
+        return self._cursor(
+            name='_orun_curs_%d_%d' % (
+                # Avoid reusing name in other threads
+                threading.current_thread().ident,
+                self._named_cursor_idx,
+            )
+        )
+
+    def _set_autocommit(self, autocommit):
+        with self.wrap_database_errors:
+            self.connection.autocommit = autocommit
+
+    def check_constraints(self, table_names=None):
+        """
+        Check constraints by setting them to immediate. Return them to deferred
+        afterward.
+        """
+        self.cursor().execute('SET CONSTRAINTS ALL IMMEDIATE')
+        self.cursor().execute('SET CONSTRAINTS ALL DEFERRED')
+
+    def is_usable(self):
+        try:
+            # Use a psycopg cursor directly, bypassing Orun's utilities.
+            with self.connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+        except Database.Error:
+            return False
+        else:
+            return True
+
+    @property
+    def _nodb_connection(self):
+        nodb_connection = super()._nodb_connection
+        try:
+            nodb_connection.ensure_connection()
+        except (Database.DatabaseError, WrappedDatabaseError):
+            warnings.warn(
+                "Normally Orun will use a connection to the 'postgres' database "
+                "to avoid running initialization queries against the production "
+                "database when it's not needed (for example, when running tests). "
+                "Orun was unable to create a connection to the 'postgres' database "
+                "and will use the first PostgreSQL database instead.",
+                RuntimeWarning
+            )
+            for connection in connections.all():
+                if connection.vendor == 'postgresql' and connection.settings_dict['NAME'] != 'postgres':
+                    return self.__class__(
+                        {**self.settings_dict, 'NAME': connection.settings_dict['NAME']},
+                        alias=self.alias,
+                    )
+        return nodb_connection
+
+    @cached_property
+    def pg_version(self):
+        with self.temporary_connection():
+            return self.connection.info.server_version
+
+    def call(self, proc_name: str, args=None):
+        with self.cursor() as cur:
+            stmt = f'CALL {proc_name}('
+            if args:
+                stmt += ','.join(['%s' for arg in args])
+            stmt += ')'
+            cur.execute(stmt, args)
+            return cur
+
+    def get_notices(self):
+        if self.connection is not None:
+            return list(self._notices)
+        return None
+
+    def _wrap_database_errors(self):
+        return PostgresErrorWrapper(self)
+
+
+class PostgresErrorWrapper(DatabaseErrorWrapper):
+    def __exit__(self, exc_type, exc_value, traceback):
+        if exc_type and issubclass(exc_type, Database.errors.IntegrityError):
+            if exc_type is Database.errors.UniqueViolation:
+                new_exc = orun.db.utils.UniqueViolation(*exc_value.args)
+            elif exc_type is Database.errors.NotNullViolation:
+                new_exc = orun.db.utils.NotNullViolation(*exc_value.args)
+            elif exc_type is Database.errors.ForeignKeyViolation:
+                new_exc = orun.db.utils.ForeignKeyViolation(*exc_value.args)
+            else:
+                new_exc = orun.db.utils.IntegrityError(*exc_value.args)
+            new_exc.constraint_name = exc_value.diag.constraint_name
+            new_exc.schema_name = exc_value.diag.schema_name
+            new_exc.table_name = exc_value.diag.table_name
+            new_exc.column_name = exc_value.diag.column_name
+            raise new_exc.with_traceback(traceback) from exc_value
+        super().__exit__(exc_type, exc_value, traceback)
