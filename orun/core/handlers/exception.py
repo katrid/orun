@@ -51,12 +51,13 @@ def response_for_exception(request, exc: Exception):
             raise
         else:
             status_code = 500
-            traceback.print_exc()
 
+        detail = traceback.format_exc()
+        print(detail, file=sys.stderr, end='', flush=True)
         return JsonResponse(
             {
                 'error': 'An error occurred',
-                'detail': traceback.format_exc(),
+                'detail': detail,
             },
             status=status_code,
         )
