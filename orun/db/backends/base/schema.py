@@ -168,8 +168,15 @@ class BaseDatabaseSchemaEditor:
             else:
                 self.collected_sql.append(sql + ending)
         else:
-            with self.connection.cursor() as cursor:
-                cursor.execute(sql, params)
+            try:
+                with self.connection.cursor() as cursor:
+                    cursor.execute(sql, params)
+            except Exception as e:
+                # show the failed statement at the end of the traceback
+                e.add_note(f'Failed SQL: {sql}')
+                if params:
+                    e.add_note(f'Params: {params!r}')
+                raise
 
     def quote_name(self, name):
         return self.connection.ops.quote_name(name)
