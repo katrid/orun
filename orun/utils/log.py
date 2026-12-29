@@ -167,7 +167,7 @@ class DebugOrJsonException(logging.Filter):
     def filter(self, record):
         request = getattr(record, 'request', None)
         return settings.DEBUG or (
-            record.name == 'orun' and record.exc_info is not None
+            record.name == 'orun.contrib.admin' and record.exc_info is not None
             and getattr(request, 'content_type', None) == 'application/json'
         )
 

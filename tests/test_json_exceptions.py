@@ -28,7 +28,7 @@ class JsonExceptionTests(TestCase):
                 log_response('duplicate', response=response, request=request)
                 self.assertEqual(len(logs.records), 1)
                 record = logs.records[0]
-                self.assertEqual(record.name, 'orun')
+                self.assertEqual(record.name, 'orun.contrib.admin')
                 self.assertEqual(record.levelno, logging.ERROR if status == 500 else logging.WARNING)
                 self.assertIs(record.request, request)
                 self.assertEqual(record.status_code, status)

@@ -15,7 +15,7 @@ from orun.urls import get_resolver, get_urlconf
 from orun.utils.log import log_response
 from orun.views import debug
 
-logger = logging.getLogger('orun')
+logger = logging.getLogger('orun.contrib.admin')
 
 
 def convert_exception_to_response(get_response):
