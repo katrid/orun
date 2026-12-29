@@ -998,8 +998,8 @@ class Model(RecordContract, metaclass=ModelBase):
         else:
             self.before_insert(self._state.update_fields)
 
-        if not raw and cls is self.__class__:
-            self.rules.validate(self, update_fields=update_fields, pre_save=True)
+        # if not raw and cls is self.__class__:
+        #     self.rules.validate(self, update_fields=update_fields, pre_save=True)
 
         updated = False
         # Skip an UPDATE when adding an instance and primary key has a default.
@@ -2113,7 +2113,7 @@ class Model(RecordContract, metaclass=ModelBase):
         # todo remove current before_update (keep only rules.before_update)
         self.before_update(None, values)
 
-        self.rules.validate(self, update_fields=values)
+        # self.rules.validate(self, update_fields=values)
         self.objects.filter(pk=self.pk).update(**values)
         self.after_update(None, values)
         self._state.update_fields = {}
