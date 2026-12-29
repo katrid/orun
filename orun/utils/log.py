@@ -14,10 +14,7 @@ from orun.views.debug import ExceptionReporter
 
 request_logger = logging.getLogger('orun.request')
 
-# Default logging for Orun. This sends an email to the site admins on every
-# HTTP 500 error. Depending on DEBUG, all other log records are either sent to
-# the console (DEBUG=True) or discarded (DEBUG=False) by means of the
-# require_debug_true filter.
+# Keep JSON exception tracebacks on the console even outside debug mode.
 DEFAULT_LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
@@ -27,6 +24,9 @@ DEFAULT_LOGGING = {
         },
         'require_debug_true': {
             '()': 'orun.utils.log.RequireDebugTrue',
+        },
+        'debug_or_json_exception': {
+            '()': 'orun.utils.log.DebugOrJsonException',
         },
     },
     'formatters': {
@@ -39,7 +39,7 @@ DEFAULT_LOGGING = {
     'handlers': {
         'console': {
             'level': 'INFO',
-            'filters': ['require_debug_true'],
+            'filters': ['debug_or_json_exception'],
             'class': 'logging.StreamHandler',
         },
         'orun.server': {
@@ -161,6 +161,15 @@ class RequireDebugFalse(logging.Filter):
 class RequireDebugTrue(logging.Filter):
     def filter(self, record):
         return settings.DEBUG
+
+
+class DebugOrJsonException(logging.Filter):
+    def filter(self, record):
+        request = getattr(record, 'request', None)
+        return settings.DEBUG or (
+            record.name == 'orun' and record.exc_info is not None
+            and getattr(request, 'content_type', None) == 'application/json'
+        )
 
 
 class ServerFormatter(logging.Formatter):

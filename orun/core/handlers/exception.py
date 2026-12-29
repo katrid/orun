@@ -15,6 +15,8 @@ from orun.urls import get_resolver, get_urlconf
 from orun.utils.log import log_response
 from orun.views import debug
 
+logger = logging.getLogger('orun')
+
 
 def convert_exception_to_response(get_response):
     """
@@ -52,15 +54,19 @@ def response_for_exception(request, exc: Exception):
         else:
             status_code = 500
 
-        detail = traceback.format_exc()
-        print(detail, file=sys.stderr, end='', flush=True)
-        return JsonResponse(
+        response = JsonResponse(
             {
                 'error': 'An error occurred',
-                'detail': detail,
+                'detail': traceback.format_exc(),
             },
             status=status_code,
         )
+        log_response(
+            '%s: %s', response.reason_phrase, request.path,
+            response=response, request=request, logger=logger,
+            exc_info=sys.exc_info(),
+        )
+        return response
 
     if isinstance(exc, Http404):
         if settings.DEBUG:
