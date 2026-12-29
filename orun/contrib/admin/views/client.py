@@ -1,5 +1,5 @@
 import json
-import traceback
+import logging
 
 from orun.contrib.auth.models import AbstractUser
 from orun.core.exceptions import ValidationError
@@ -15,6 +15,7 @@ from orun.apps import apps
 from orun.views.static import serve
 from orun.db.transaction import atomic
 
+logger = logging.getLogger('orun.contrib.admin')
 View = apps['ui.view']
 
 
@@ -167,31 +168,17 @@ def upload_attachment(request):
 
 @login_required(is_staff=True)
 def upload_file(request, model, meth):
-    model = apps[model]
-    meth = getattr(model, meth)
-    if meth.exposed:
+    method = getattr(apps[model], meth)
+    if method.exposed:
         try:
             with atomic():
-                res = meth(**request.POST.dict(), files=[file for file in request.FILES.getlist('files')])
-        except ValidationError as e:
-            traceback.print_exc()
-            return JsonResponse(
-                {
-                    'error': True,
-                    'messages': e.messages,
-                }
-            )
-        except ValueError as e:
-            traceback.print_exc()
-            return JsonResponse(
-                {
-                    'error': True,
-                    'messages': [str(e)],
-                }
-            )
+                res = method(**request.POST.dict(), files=[file for file in request.FILES.getlist('files')])
         except Exception as e:
-            # print traceback.format_exc()
-            traceback.print_exc()
+            logger.exception('Upload %s.%s failed (%s): %s', model, meth, type(e).__name__, e)
+            if isinstance(e, ValidationError):
+                return JsonResponse({'error': True, 'messages': e.messages})
+            if isinstance(e, ValueError):
+                return JsonResponse({'error': True, 'messages': [str(e)]})
             return JsonResponse({'error': True, 'message': 'Server error'})
         if isinstance(res, dict):
             res = JsonResponse(res)

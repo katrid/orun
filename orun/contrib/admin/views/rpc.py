@@ -1,13 +1,12 @@
 from functools import wraps
 import logging
-import traceback
 from orun.core.exceptions import ValidationError, RPCError, ObjectDoesNotExist
 from orun.db.utils import DatabaseError
 from orun.http.response import HttpResponseBase
 from orun.db import transaction, connection
 import orun.messages
 
-logger = logging.getLogger('admin')
+logger = logging.getLogger('orun.contrib.admin')
 
 
 def jsonrpc(fn):
@@ -38,29 +37,21 @@ def jsonrpc(fn):
                             {'type': t.lower(), 'message': s.strip()}
                             for t, s in [n.split(':', 1) for n in notices]
                         ]
-        except ValidationError as e:
-            traceback.print_exc()
-            code = getattr(e, 'code', None)
-            res['error'] = {
-                'code': code,
-                'messages': getattr(e, 'error_dict', list(e)),
-            }
-        except DatabaseError as e:
-            logger.exception('API DatabaseError')
-            res['error'] = {
-                'messages': [str(e)]
-            }
-        except RPCError as e:
-            logger.exception('API RPCError')
-            res['error'] = {
-                'code': e.code,
-                'messages': [str(e)]
-            }
         except Exception as e:
-            logger.exception('API')
-            res['error'] = {
-                'message': str(e),
-            }
+            service = kwargs.get('service', args[0] if args else None)
+            method = data.get('method', kwargs.get('meth', args[1] if len(args) > 1 else None))
+            logger.exception('RPC %s.%s failed (%s): %s', service, method, type(e).__name__, e)
+            if isinstance(e, ValidationError):
+                res['error'] = {
+                    'code': getattr(e, 'code', None),
+                    'messages': getattr(e, 'error_dict', list(e)),
+                }
+            elif isinstance(e, DatabaseError):
+                res['error'] = {'messages': [str(e)]}
+            elif isinstance(e, RPCError):
+                res['error'] = {'code': e.code, 'messages': [str(e)]}
+            else:
+                res['error'] = {'message': str(e)}
         return JsonResponse(res)
 
     return wrapped
